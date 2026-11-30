@@ -19,14 +19,53 @@ import {
   Wrench,
 } from 'lucide-react';
 import { useApp } from '../../store/AppContext';
-import { SEED_ACHIEVEMENTS } from '../../data/seedData';
 import { AchievementItem } from '../../types';
 import { UI } from '../../theme/tokens';
+
+function getProjectPhotoTabs(itemId: string, isHi: boolean) {
+  switch (itemId) {
+    case 'ach-dharmashala-deviji':
+      return {
+        tab1: isHi ? 'साहू धर्मशाला' : 'Sahu Dharmashala',
+        tab2: isHi ? 'परशुराम आश्रम' : 'Parshuram Ashram',
+      };
+    case 'ach-sanjeevani-clinics':
+      return {
+        tab1: isHi ? 'वार्ड 03 क्लीनिक' : 'Ward 03 Clinic',
+        tab2: isHi ? 'वार्ड 19 क्लीनिक' : 'Ward 19 Clinic',
+      };
+    case 'ach-mini-smart-muktidham':
+      return {
+        tab1: isHi ? 'बसोरन टोला/मानपुर' : 'Basoran Tola',
+        tab2: isHi ? 'पंजाबी समुदाय' : 'Punjabi Ghat',
+      };
+    case 'ach-cmuid-auditorium-gopalbagh':
+      return {
+        tab1: isHi ? '800 सीटर ऑडिटोरियम' : 'City Auditorium',
+        tab2: isHi ? 'गोपालबाग तालाब' : 'Gopalbagh Pond',
+      };
+    case 'ach-entry-gates-football':
+      return {
+        tab1: isHi ? '3 राजमार्ग प्रवेश द्वार' : 'Entry Gate Arches',
+        tab2: isHi ? 'फुटबॉल स्टेडियम' : 'Football Ground',
+      };
+    case 'ach-kayakalp-roads':
+      return {
+        tab1: isHi ? 'प्रथम चरण (9 सड़कें)' : 'Phase 1 (9 Roads)',
+        tab2: isHi ? 'द्वितीय चरण (4 सड़कें)' : 'Phase 2 (4 Roads)',
+      };
+    default:
+      return {
+        tab1: isHi ? 'फोटो 1' : 'Photo 1',
+        tab2: isHi ? 'फोटो 2' : 'Photo 2',
+      };
+  }
+}
 
 type CategoryFilter = 'all' | 'roads' | 'sanitation' | 'water' | 'pilgrim' | 'beautification' | 'energy';
 
 export const AchievementsView: React.FC = () => {
-  const { language, t } = useApp();
+  const { language, t, achievements } = useApp();
   const [selectedCategory, setSelectedCategory] = useState<CategoryFilter>('all');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [activePhotoTab, setActivePhotoTab] = useState<Record<string, 'before' | 'after'>>({});
@@ -37,16 +76,16 @@ export const AchievementsView: React.FC = () => {
   const filterOptions: { id: CategoryFilter; label: string }[] = [
     { id: 'all', label: isHi ? 'सभी कार्य' : 'All Works' },
     { id: 'roads', label: isHi ? 'सड़क विकास' : 'Roads' },
-    { id: 'sanitation', label: isHi ? 'स्वच्छता' : 'Sanitation' },
-    { id: 'water', label: isHi ? 'पेयजल' : 'Water Supply' },
-    { id: 'pilgrim', label: isHi ? 'तीर्थ सेवा' : 'Pilgrim Amenities' },
-    { id: 'beautification', label: isHi ? 'सौंदर्यीकरण' : 'Beautification' },
-    { id: 'energy', label: isHi ? 'ऊर्जा व लाइट' : 'Smart Energy' },
+    { id: 'water', label: isHi ? 'जल प्रदाय व ड्रेनेज' : 'Water & Drainage' },
+    { id: 'sanitation', label: isHi ? 'स्वास्थ्य व स्वच्छता' : 'Health & Sanitation' },
+    { id: 'beautification', label: isHi ? 'सौंदर्यीकरण व भवन' : 'Beautification & Halls' },
+    { id: 'pilgrim', label: isHi ? 'तीर्थ सेवा व आश्रय' : 'Pilgrim & Shelters' },
+    { id: 'energy', label: isHi ? 'जनकल्याण योजनाएं' : 'Social Welfare' },
   ];
 
   const filteredAchievements = selectedCategory === 'all'
-    ? SEED_ACHIEVEMENTS
-    : SEED_ACHIEVEMENTS.filter((item) => item.category === selectedCategory);
+    ? achievements
+    : achievements.filter((item) => item.category === selectedCategory);
 
   const togglePhotoTab = (id: string, tab: 'before' | 'after') => {
     setActivePhotoTab((prev) => ({ ...prev, [id]: tab }));
@@ -82,34 +121,34 @@ export const AchievementsView: React.FC = () => {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--mnp-text)]">
             <TrendingUp className="w-4 h-4 text-emerald-600" />
-            <span>{isHi ? 'प्रमुख विकास उपलब्धियां एक नज़र में' : 'Major Development Milestones'}</span>
+            <span>{isHi ? 'प्रमुख विकास कार्य एक नज़र में' : 'Major Development Works at a Glance'}</span>
           </div>
-          <span className="text-[10px] text-muted font-medium">2025 – 2026</span>
+          <span className="text-[10px] text-muted font-medium">2024 – 2026</span>
         </div>
 
         <div className="grid grid-cols-2 gap-2 text-center">
           <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50">
-            <div className="text-base font-black text-emerald-700 dark:text-emerald-300">15 वार्ड ODF++</div>
+            <div className="text-base font-black text-emerald-700 dark:text-emerald-300">13 विकास कार्य</div>
             <div className="text-[10px] text-emerald-800 dark:text-emerald-400 font-medium">
-              {isHi ? 'शत-प्रतिशत डोर-टू-डोर कचरा' : '100% Segregated Waste'}
+              {isHi ? 'स्वीकृत व पूर्ण परियोजनाएँ' : 'Sanctioned & Completed'}
             </div>
           </div>
           <div className="p-2 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/50">
-            <div className="text-base font-black text-blue-700 dark:text-blue-300">14.8 किमी</div>
+            <div className="text-base font-black text-blue-700 dark:text-blue-300">₹ 44.00+ Cr</div>
             <div className="text-[10px] text-blue-800 dark:text-blue-400 font-medium">
-              {isHi ? 'पक्की सड़क व फुटपाथ' : 'Paved Roads & Walkways'}
+              {isHi ? 'कुल स्वीकृत विकास बजट' : 'Total Development Budget'}
             </div>
           </div>
           <div className="p-2 rounded-lg bg-cyan-50 dark:bg-cyan-950/40 border border-cyan-200 dark:border-cyan-800/50">
-            <div className="text-base font-black text-cyan-700 dark:text-cyan-300">12,500+</div>
+            <div className="text-base font-black text-cyan-700 dark:text-cyan-300">800 सीट्स</div>
             <div className="text-[10px] text-cyan-800 dark:text-cyan-400 font-medium">
-              {isHi ? 'नल जल कनेक्शन (अमृत 2.0)' : 'Piped Water Connections'}
+              {isHi ? 'आधुनिक नगर ऑडिटोरियम' : 'Modern City Auditorium'}
             </div>
           </div>
           <div className="p-2 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/50">
-            <div className="text-base font-black text-amber-700 dark:text-amber-300">3,800 LED</div>
+            <div className="text-base font-black text-amber-700 dark:text-amber-300">19,000+</div>
             <div className="text-[10px] text-amber-800 dark:text-amber-400 font-medium">
-              {isHi ? 'स्मार्ट ऊर्जा स्ट्रीट लाइट्स' : 'Automated Smart Lighting'}
+              {isHi ? 'जनकल्याण योजना हितग्राही' : 'Welfare Beneficiaries'}
             </div>
           </div>
         </div>
@@ -146,70 +185,67 @@ export const AchievementsView: React.FC = () => {
               className="bg-[var(--mnp-card-bg)] rounded-xl border border-[var(--mnp-border)] shadow-xs overflow-hidden transition-all"
             >
               {/* Media Section: Before / After or Single Photo */}
-              {hasBeforeAfter ? (
-                <div className="relative">
-                  {/* Photo Tab Selector */}
-                  <div className="absolute top-2 left-2 z-10 flex gap-1 bg-black/60 backdrop-blur-md p-0.5 rounded-lg border border-white/20">
-                    <button
-                      type="button"
-                      onClick={() => togglePhotoTab(item.id, 'before')}
-                      className={`px-2 py-0.5 text-[11px] font-semibold rounded ${
-                        currentTab === 'before'
-                          ? 'bg-rose-600 text-white shadow-xs'
-                          : 'text-zinc-300 hover:text-white'
-                      }`}
-                    >
-                      {t.beforePhotoLabel}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => togglePhotoTab(item.id, 'after')}
-                      className={`px-2 py-0.5 text-[11px] font-semibold rounded ${
-                        currentTab === 'after'
-                          ? 'bg-emerald-600 text-white shadow-xs'
-                          : 'text-zinc-300 hover:text-white'
-                      }`}
-                    >
-                      {t.afterPhotoLabel}
-                    </button>
-                  </div>
-
-                  {/* Photo Display */}
-                  <div
-                    className="h-44 w-full bg-zinc-900 overflow-hidden relative cursor-pointer group"
-                    onClick={() => {
-                      const img = currentTab === 'before' ? item.photoBefore : item.photoAfter;
-                      if (img) setPreviewImage({ url: img, title: isHi ? item.titleHi : item.titleEn });
-                    }}
-                  >
-                    <img
-                      src={currentTab === 'before' ? item.photoBefore : item.photoAfter}
-                      alt={isHi ? item.titleHi : item.titleEn}
-                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      loading="lazy"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent pointer-events-none" />
-
-                    <div className="absolute bottom-2 right-2 flex items-center gap-1 bg-black/60 text-white text-[10px] px-2 py-0.5 rounded-full backdrop-blur-xs">
-                      <Eye className="w-3 h-3" />
-                      <span>{isHi ? 'बड़ा देखें' : 'Zoom'}</span>
+              {hasBeforeAfter ? (() => {
+                const tabs = getProjectPhotoTabs(item.id, isHi);
+                return (
+                  <div className="relative">
+                    {/* Photo Tab Selector */}
+                    <div className="absolute top-2 left-2 z-10 flex gap-1 bg-black/75 backdrop-blur-md p-1 rounded-lg border border-white/20">
+                      <button
+                        type="button"
+                        onClick={() => togglePhotoTab(item.id, 'before')}
+                        className={`px-2 py-0.5 text-[10.5px] font-bold rounded transition-colors ${
+                          currentTab === 'before'
+                            ? 'bg-[var(--mnp-primary)] text-white shadow-xs'
+                            : 'text-zinc-300 hover:text-white'
+                        }`}
+                      >
+                        {tabs.tab1}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => togglePhotoTab(item.id, 'after')}
+                        className={`px-2 py-0.5 text-[10.5px] font-bold rounded transition-colors ${
+                          currentTab === 'after'
+                            ? 'bg-[var(--mnp-primary)] text-white shadow-xs'
+                            : 'text-zinc-300 hover:text-white'
+                        }`}
+                      >
+                        {tabs.tab2}
+                      </button>
                     </div>
 
-                    <div className="absolute bottom-2 left-2 text-white text-[11px] font-semibold flex items-center gap-1">
-                      {currentTab === 'before' ? (
-                        <span className="bg-rose-600/90 px-1.5 py-0.5 rounded text-[10px]">
-                          {isHi ? 'समस्या ग्रस्त स्थिति' : 'Previous condition'}
+                    {/* Photo Display */}
+                    <div
+                      className="h-44 w-full bg-zinc-900 overflow-hidden relative cursor-pointer group"
+                      onClick={() => {
+                        const img = currentTab === 'before' ? item.photoBefore : item.photoAfter;
+                        if (img) setPreviewImage({ url: img, title: isHi ? item.titleHi : item.titleEn });
+                      }}
+                    >
+                      <img
+                        src={currentTab === 'before' ? item.photoBefore : item.photoAfter}
+                        alt={isHi ? item.titleHi : item.titleEn}
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        loading="lazy"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent pointer-events-none" />
+
+                      <div className="absolute bottom-2 right-2 flex items-center gap-1 bg-black/60 text-white text-[10px] px-2 py-0.5 rounded-full backdrop-blur-xs">
+                        <Eye className="w-3 h-3" />
+                        <span>{isHi ? 'बड़ा देखें' : 'Zoom'}</span>
+                      </div>
+
+                      <div className="absolute bottom-2 left-2 text-white text-[11px] font-semibold flex items-center gap-1">
+                        <span className="bg-black/75 px-2 py-0.5 rounded text-[10px] flex items-center gap-1 backdrop-blur-xs">
+                          <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                          <span>{currentTab === 'before' ? tabs.tab1 : tabs.tab2}</span>
                         </span>
-                      ) : (
-                        <span className="bg-emerald-600/90 px-1.5 py-0.5 rounded text-[10px] flex items-center gap-1">
-                          <CheckCircle2 className="w-3 h-3" />
-                          {isHi ? 'नगर पालिका द्वारा समाधान' : 'Resolved by Nagar Palika'}
-                        </span>
-                      )}
+                      </div>
                     </div>
                   </div>
-                </div>
-              ) : item.photo ? (
+                );
+              })() : item.photo ? (
                 <div
                   className="h-44 w-full bg-zinc-900 overflow-hidden relative cursor-pointer group"
                   onClick={() => {
@@ -234,9 +270,17 @@ export const AchievementsView: React.FC = () => {
               <div className="p-3.5 space-y-2.5">
                 {/* Badges Row */}
                 <div className="flex items-center justify-between flex-wrap gap-1.5 text-[11px]">
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-medium bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                    <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                    {isHi ? item.statusBadgeHi : item.statusBadgeEn}
+                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-medium border ${
+                    item.statusBadgeHi?.includes('पूर्ण')
+                      ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                      : item.statusBadgeHi?.includes('प्रगति')
+                      ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
+                      : item.statusBadgeHi?.includes('स्वीकृत')
+                      ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                      : 'bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800'
+                  }`}>
+                    <CheckCircle2 className="w-3 h-3 text-current shrink-0" />
+                    <span>{isHi ? item.statusBadgeHi : item.statusBadgeEn}</span>
                   </span>
 
                   <span className="px-2 py-0.5 rounded-md bg-[var(--mnp-bg)] text-muted border border-[var(--mnp-border)] font-medium">

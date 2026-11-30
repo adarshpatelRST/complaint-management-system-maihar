@@ -290,9 +290,6 @@ export const ReportFlow: React.FC<ReportFlowProps> = ({
                   </p>
                 </div>
               </div>
-              <span className="px-2.5 py-1 rounded-full bg-[var(--mnp-primary-soft)] text-[var(--mnp-primary)] text-xs font-bold shrink-0 tabular-nums">
-                {selectedProblemConfig.slaHours}h SLA
-              </span>
             </div>
           )}
 
@@ -317,9 +314,9 @@ export const ReportFlow: React.FC<ReportFlowProps> = ({
                         setIsChangingCategory(false);
                         setError('');
                       }}
-                      className={`min-h-[86px] p-2 rounded-[12px] border text-center flex flex-col items-center justify-center gap-1.5 transition-all active:scale-95 ${isSelected
-                          ? 'border-[var(--mnp-primary)] bg-[var(--mnp-primary-soft)] ring-2 ring-[var(--mnp-primary)]'
-                          : 'border-[var(--mnp-border)] bg-[var(--mnp-surface)] hover:border-[var(--mnp-primary)]'
+                      className={`min-h-[96px] p-2 rounded-[12px] border text-center flex flex-col items-center justify-center gap-1.5 transition-all active:scale-95 ${isSelected
+                        ? 'border-[var(--mnp-primary)] bg-[var(--mnp-primary-soft)] ring-2 ring-[var(--mnp-primary)]'
+                        : 'border-[var(--mnp-border)] bg-[var(--mnp-surface)] hover:border-[var(--mnp-primary)]'
                         }`}
                     >
                       <span
@@ -327,7 +324,7 @@ export const ReportFlow: React.FC<ReportFlowProps> = ({
                       >
                         <Icon className="w-5 h-5" />
                       </span>
-                      <span className="text-[10.5px] font-bold text-[var(--mnp-text)] leading-tight line-clamp-2">
+                      <span className="text-[10.5px] font-bold text-[var(--mnp-text)] leading-tight line-clamp-3">
                         {language === 'hi' ? item.shortLabelHi : item.shortLabelEn}
                       </span>
                     </button>

@@ -22,14 +22,13 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../../store/AppContext';
-import { SEED_NEWS } from '../../data/seedData';
 import { NewsItem } from '../../types';
 import { UI } from '../../theme/tokens';
 
 type NewsCategoryFilter = 'all' | 'announcement' | 'sanitation' | 'water' | 'temple' | 'civic';
 
 export const NewsView: React.FC = () => {
-  const { language, t, showToast } = useApp();
+  const { language, t, showToast, news } = useApp();
   const [selectedCategory, setSelectedCategory] = useState<NewsCategoryFilter>('all');
   const [activeModalItem, setActiveModalItem] = useState<NewsItem | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -57,10 +56,10 @@ export const NewsView: React.FC = () => {
   ];
 
   const filteredNews = selectedCategory === 'all'
-    ? SEED_NEWS
-    : SEED_NEWS.filter((item) => item.category === selectedCategory);
+    ? news
+    : news.filter((item) => item.category === selectedCategory);
 
-  const breakingNews = SEED_NEWS.find((item) => item.isBreaking);
+  const breakingNews = news.find((item) => item.isBreaking);
 
   const handleShare = async (item: NewsItem) => {
     const title = isHi ? item.titleHi : item.titleEn;

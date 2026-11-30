@@ -13,6 +13,26 @@ import ghantagharImg from '../assets/images/maihar_ghantaghar_town_1795168386525
 import heritageGardenImg from '../assets/images/maihar_heritage_garden_1795168386059.jpg';
 import maiharCleanStreetImg from '../assets/images/maihar_clean_street_1795168386862.jpg';
 
+// Official Municipal Construction & Development Project Photos (Extracted from Maihar Vikas Pustak PDF)
+import workSdmfDrainImg from '../assets/images/works/work_01_sdmf_drain.jpg';
+import workSahuDharmashalaImg from '../assets/images/works/work_02_sahu_dharmashala.jpg';
+import workParshuramDharmashalaImg from '../assets/images/works/work_02_parshuram_dharmashala.jpg';
+import workSportsComplexImg from '../assets/images/works/work_03_sports_complex.jpg';
+import workSanjeevaniClinic1Img from '../assets/images/works/work_04_sanjeevani_clinic_1.jpg';
+import workSanjeevaniClinic2Img from '../assets/images/works/work_04_sanjeevani_clinic_2.jpg';
+import workMuktidham1Img from '../assets/images/works/work_05_muktidham_1.jpg';
+import workMuktidham2Img from '../assets/images/works/work_05_muktidham_2.jpg';
+import workAuditoriumImg from '../assets/images/works/work_06_auditorium.jpg';
+import workGopalbaghTalabImg from '../assets/images/works/work_06_gopalbagh_talab.jpg';
+import workVishnuSagarImg from '../assets/images/works/work_07_vishnu_sagar.jpg';
+import workEntryGateImg from '../assets/images/works/work_08_entry_gate.jpg';
+import workFootballGroundImg from '../assets/images/works/work_08_football_ground.jpg';
+import workRainBaseraImg from '../assets/images/works/work_09_rain_basera.jpg';
+import workSdrfDrainImg from '../assets/images/works/work_10_sdrf_drain.jpg';
+import workKayakalpRoads1Img from '../assets/images/works/work_11_kayakalp_roads_1.jpg';
+import workKayakalpRoads2Img from '../assets/images/works/work_11_kayakalp_roads_2.jpg';
+import workMangalBhavanImg from '../assets/images/works/work_12_mangal_bhavan.jpg';
+
 // Center coordinates of Maihar, Madhya Pradesh, India
 export const MAIHAR_CENTER = {
   lat: 24.2655,
@@ -106,6 +126,28 @@ export const MUNICIPAL_GALLERY = {
   ghantaghar: ghantagharImg,
   heritageGarden: heritageGardenImg,
   maiharCleanStreet: maiharCleanStreetImg,
+};
+
+export const OFFICIAL_WORK_PHOTOS = {
+  sdmfDrain: workSdmfDrainImg,
+  sahuDharmashala: workSahuDharmashalaImg,
+  parshuramDharmashala: workParshuramDharmashalaImg,
+  sportsComplex: workSportsComplexImg,
+  sanjeevaniClinic1: workSanjeevaniClinic1Img,
+  sanjeevaniClinic2: workSanjeevaniClinic2Img,
+  muktidham1: workMuktidham1Img,
+  muktidham2: workMuktidham2Img,
+  auditorium: workAuditoriumImg,
+  gopalbaghTalab: workGopalbaghTalabImg,
+  vishnuSagar: workVishnuSagarImg,
+  entryGate: workEntryGateImg,
+  footballGround: workFootballGroundImg,
+  rainBasera: workRainBaseraImg,
+  sdrfDrain: workSdrfDrainImg,
+  kayakalpRoads1: workKayakalpRoads1Img,
+  kayakalpRoads2: workKayakalpRoads2Img,
+  mangalBhavan: workMangalBhavanImg,
+  welfareSchemes: ghantagharImg,
 };
 
 // Editable municipal wards of Maihar Nagar Palika

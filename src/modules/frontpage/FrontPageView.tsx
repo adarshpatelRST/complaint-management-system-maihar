@@ -126,13 +126,6 @@ export const FrontPageView: React.FC<FrontPageViewProps> = ({
       },
     },
     {
-      id: 'garbage',
-      label: t.tileGarbageVan,
-      icon: Truck,
-      iconTint: ICON_CIRCLE_THEMES.green,
-      onClick: () => onOpenPublicScreen('garbage'),
-    },
-    {
       id: 'tanker_booking',
       label: language === 'hi' ? 'पानी टैंकर' : 'Water Tanker',
       icon: Droplets,
@@ -155,7 +148,7 @@ export const FrontPageView: React.FC<FrontPageViewProps> = ({
     },
     {
       id: 'achievements',
-      label: language === 'hi' ? 'नगर पालिका द्वारा किये गए कार्य' : 'Municipal Works',
+      label: language === 'hi' ? 'नगरपालिका द्वारा किये गए कार्य' : 'Works Done by Nagar Palika',
       icon: Trophy,
       iconTint: ICON_CIRCLE_THEMES.amber,
       onClick: () => onOpenPublicScreen('achievements'),
@@ -356,14 +349,14 @@ export const FrontPageView: React.FC<FrontPageViewProps> = ({
                     key={service.id}
                     type="button"
                     onClick={service.onClick}
-                    className="min-h-[94px] rounded-[14px] bg-white dark:bg-[#16202C] p-2.5 shadow-sm flex flex-col items-center justify-center gap-2 text-center active:scale-[0.97] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                    className="min-h-[102px] rounded-[14px] bg-white dark:bg-[#16202C] p-2.5 shadow-sm flex flex-col items-center justify-center gap-2 text-center active:scale-[0.97] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                   >
                     <span
                       className={`w-10 h-10 rounded-[11px] flex items-center justify-center shrink-0 ${service.iconTint}`}
                     >
                       <Icon className="w-5 h-5" />
                     </span>
-                    <span className="text-[11px] font-bold text-[var(--mnp-text)] leading-tight line-clamp-2">
+                    <span className="text-[11px] font-bold text-[var(--mnp-text)] leading-tight line-clamp-3">
                       {service.label}
                     </span>
                   </button>

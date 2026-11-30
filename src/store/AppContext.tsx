@@ -18,6 +18,8 @@ import {
   SEED_WARD_DIRECTORY,
   SEED_WATER_TANKER_BOOKINGS,
   SEED_JCB_BOOKINGS,
+  SEED_ACHIEVEMENTS,
+  SEED_NEWS,
 } from '../data/seedData';
 import { TRANSLATIONS, Translations } from '../translations';
 import {
@@ -42,6 +44,8 @@ import {
   WardDirectoryEntry,
   WaterTankerBooking,
   JcbBooking,
+  AchievementItem,
+  NewsItem,
 } from '../types';
 
 const STORAGE_KEY = 'maihar_nagar_palika_demo_v7';
@@ -79,6 +83,8 @@ interface PersistedState {
   helplines: HelplineItem[];
   waterTankerBookings: WaterTankerBooking[];
   jcbBookings: JcbBooking[];
+  achievements: AchievementItem[];
+  news: NewsItem[];
 }
 
 function buildInitialState(): PersistedState {
@@ -111,6 +117,8 @@ function buildInitialState(): PersistedState {
     helplines: HELPLINES,
     waterTankerBookings: SEED_WATER_TANKER_BOOKINGS,
     jcbBookings: SEED_JCB_BOOKINGS,
+    achievements: SEED_ACHIEVEMENTS,
+    news: SEED_NEWS,
   };
 }
 
@@ -180,6 +188,18 @@ function loadState(): PersistedState {
         Array.isArray(parsed.jcbBookings) && parsed.jcbBookings.length > 0
           ? parsed.jcbBookings
           : fallback.jcbBookings,
+      achievements:
+        Array.isArray(parsed.achievements) &&
+        parsed.achievements.length >= 13 &&
+        !parsed.achievements.some((a: AchievementItem) => a.id === 'ach-1' || a.id === 'ach-2') &&
+        (parsed.achievements[0]?.photo?.includes('work_01_sdmf_drain') ||
+          parsed.achievements[0]?.photo?.includes('sdmf'))
+          ? parsed.achievements
+          : fallback.achievements,
+      news:
+        Array.isArray(parsed.news) && parsed.news.length > 0
+          ? parsed.news
+          : fallback.news,
     };
   } catch {
     return buildInitialState();
@@ -267,6 +287,14 @@ interface AppContextValue extends PersistedState {
   deleteContact: (id: string) => void;
   updateWardDirectoryEntry: (ward: number, patch: Partial<WardDirectoryEntry>) => void;
   updateHelpline: (id: string, patch: Partial<HelplineItem>) => void;
+
+  // Municipal Works (Achievements) & News Management
+  addAchievement: (item: Omit<AchievementItem, 'id'>) => void;
+  updateAchievement: (id: string, patch: Partial<AchievementItem>) => void;
+  deleteAchievement: (id: string) => void;
+  addNews: (item: Omit<NewsItem, 'id'>) => void;
+  updateNews: (id: string, patch: Partial<NewsItem>) => void;
+  deleteNews: (id: string) => void;
 
   // Notifications & Reset
   markAllNotificationsRead: () => void;
@@ -1080,6 +1108,82 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   };
 
+  const addAchievement: AppContextValue['addAchievement'] = (item) => {
+    const newId = `ACH-${Date.now()}`;
+    const newWork: AchievementItem = { id: newId, ...item };
+    setState((prev) => ({
+      ...prev,
+      achievements: [newWork, ...prev.achievements],
+    }));
+    showToast(
+      state.language === 'hi' ? 'कार्य जोड़ा गया' : 'Work Added',
+      state.language === 'hi' ? 'नगरपालिका कार्य सफलतापूर्वक दर्ज हुआ' : 'Municipal work recorded successfully',
+      'Info'
+    );
+  };
+
+  const updateAchievement: AppContextValue['updateAchievement'] = (id, patch) => {
+    setState((prev) => ({
+      ...prev,
+      achievements: prev.achievements.map((a) => (a.id === id ? { ...a, ...patch } : a)),
+    }));
+    showToast(
+      state.language === 'hi' ? 'कार्य अपडेट हुआ' : 'Work Updated',
+      state.language === 'hi' ? 'नगरपालिका कार्य विवरण अद्यतित किया गया' : 'Municipal work updated successfully',
+      'Info'
+    );
+  };
+
+  const deleteAchievement: AppContextValue['deleteAchievement'] = (id) => {
+    setState((prev) => ({
+      ...prev,
+      achievements: prev.achievements.filter((a) => a.id !== id),
+    }));
+    showToast(
+      state.language === 'hi' ? 'कार्य हटाया गया' : 'Work Removed',
+      state.language === 'hi' ? 'रिकॉर्ड हटा दिया गया है' : 'Record removed successfully',
+      'Info'
+    );
+  };
+
+  const addNews: AppContextValue['addNews'] = (item) => {
+    const newId = `NEWS-${Date.now()}`;
+    const newNews: NewsItem = { id: newId, ...item };
+    setState((prev) => ({
+      ...prev,
+      news: [newNews, ...prev.news],
+    }));
+    showToast(
+      state.language === 'hi' ? 'समाचार प्रकाशित' : 'News Published',
+      state.language === 'hi' ? 'नगर समाचार सफलतापूर्वक प्रकाशित हुआ' : 'News article published successfully',
+      'Info'
+    );
+  };
+
+  const updateNews: AppContextValue['updateNews'] = (id, patch) => {
+    setState((prev) => ({
+      ...prev,
+      news: prev.news.map((n) => (n.id === id ? { ...n, ...patch } : n)),
+    }));
+    showToast(
+      state.language === 'hi' ? 'समाचार अपडेट हुआ' : 'News Updated',
+      state.language === 'hi' ? 'समाचार विवरण अद्यतित किया गया' : 'News article updated successfully',
+      'Info'
+    );
+  };
+
+  const deleteNews: AppContextValue['deleteNews'] = (id) => {
+    setState((prev) => ({
+      ...prev,
+      news: prev.news.filter((n) => n.id !== id),
+    }));
+    showToast(
+      state.language === 'hi' ? 'समाचार हटाया गया' : 'News Removed',
+      state.language === 'hi' ? 'समाचार हटा दिया गया है' : 'News article removed successfully',
+      'Info'
+    );
+  };
+
   const resetDemoData = () => {
     const fresh = buildInitialState();
     fresh.language = state.language;
@@ -1144,6 +1248,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deleteContact,
       updateWardDirectoryEntry,
       updateHelpline,
+      addAchievement,
+      updateAchievement,
+      deleteAchievement,
+      addNews,
+      updateNews,
+      deleteNews,
       markAllNotificationsRead,
       markNotificationRead,
       resetDemoData,

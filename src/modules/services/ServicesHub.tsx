@@ -69,12 +69,6 @@ export const ServicesHub: React.FC<ServicesHubProps> = ({ onNavigate, onOpenRepo
         },
       },
       {
-        screen: 'garbage',
-        title: t.garbageTitle,
-        subtitle: t.serviceGarbageSub,
-        icon: Truck,
-      },
-      {
         screen: 'tanker_booking',
         title: t.tankerBookingTitle,
         subtitle: t.tankerBookingSub,

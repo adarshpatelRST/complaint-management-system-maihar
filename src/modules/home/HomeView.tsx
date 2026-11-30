@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Banknote,
@@ -8,6 +8,7 @@ import {
   Camera,
   Car,
   CheckCircle2,
+  ChevronLeft,
   ChevronRight,
   ClipboardList,
   CreditCard,
@@ -30,14 +31,19 @@ import {
   Truck,
   Wrench,
 } from 'lucide-react';
+import shardaTempleImg from '../../assets/images/maihar_sharda_temple_1795168401598.jpg';
+import ghantagharImg from '../../assets/images/maihar_ghantaghar_town_1795168386525.jpg';
+import cleanStreetImg from '../../assets/images/maihar_clean_street_1795168386862.jpg';
+import heritageGardenImg from '../../assets/images/maihar_heritage_garden_1795168386059.jpg';
 import { CATEGORIES, E_NAGARPALIKA_PORTAL_URL, getSlaInfo, WARDS } from '../../constants';
 import { StatusBadge } from '../../components/StatusBadge';
 import { ICON_CIRCLE_THEMES, UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
 import { CitizenScreen, ComplaintCategoryId, PlaceTypeId } from '../../types';
 import { formatDate } from '../../utils/format';
-import { SEED_ACHIEVEMENTS } from '../../data/seedData';
 import { PROBLEM_CATEGORIES } from '../../constants/problemCategories';
+
+const SLIDE_IMAGES = [shardaTempleImg, ghantagharImg, cleanStreetImg, heritageGardenImg];
 
 interface HomeViewProps {
   onNavigate: (screen: CitizenScreen) => void;
@@ -52,7 +58,42 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onOpenNearbyCategory,
   onOpenReportCategory,
 }) => {
-  const { citizen, complaints, notices, language, t } = useApp();
+  const { citizen, complaints, notices, achievements, language, t } = useApp();
+  const [activeSlide, setActiveSlide] = useState(0);
+  const [failedSlides, setFailedSlides] = useState<Record<number, boolean>>({});
+  const touchStartX = useRef<number | null>(null);
+
+  const slideCount = SLIDE_IMAGES.length;
+
+  useEffect(() => {
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) return;
+
+    const timer = window.setInterval(() => {
+      setActiveSlide((prev) => (prev + 1) % slideCount);
+    }, 4500);
+    return () => window.clearInterval(timer);
+  }, [slideCount]);
+
+  const goPrev = () => setActiveSlide((prev) => (prev - 1 + slideCount) % slideCount);
+  const goNext = () => setActiveSlide((prev) => (prev + 1) % slideCount);
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    touchStartX.current = e.touches[0]?.clientX ?? null;
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (touchStartX.current === null) return;
+    const endX = e.changedTouches[0]?.clientX ?? touchStartX.current;
+    const delta = endX - touchStartX.current;
+    if (delta > 40) goPrev();
+    else if (delta < -40) goNext();
+    touchStartX.current = null;
+  };
+
+  const currentMeta = t.frontCarouselSlides[activeSlide] || t.frontCarouselSlides[0];
 
   const wardObj = WARDS.find((w) => w.id === citizen.ward);
   const myActiveComplaints = complaints
@@ -99,13 +140,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
         iconTint: ICON_CIRCLE_THEMES.indigo,
       },
       {
-        id: 'van',
-        label: t.tileGarbageVan,
-        screen: 'garbage',
-        icon: Truck,
-        iconTint: ICON_CIRCLE_THEMES.green,
-      },
-      {
         id: 'tanker_booking',
         label: language === 'hi' ? 'पानी टैंकर' : 'Water Tanker',
         screen: 'tanker_booking',
@@ -128,7 +162,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       },
       {
         id: 'achievements',
-        label: language === 'hi' ? 'नगर पालिका द्वारा किये गए कार्य' : 'Municipal Works',
+        label: language === 'hi' ? 'नगरपालिका द्वारा किये गए कार्य' : 'Works Done by Nagar Palika',
         screen: 'achievements',
         icon: Trophy,
         iconTint: ICON_CIRCLE_THEMES.amber,
@@ -282,16 +316,107 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </span>
           </p>
         </div>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('report')}
-          className="min-h-[40px] px-3.5 rounded-full bg-[var(--mnp-primary)] hover:bg-[var(--mnp-primary-hover)] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm shrink-0 whitespace-nowrap"
-        >
-          <Camera className="w-3.5 h-3.5" />
-          <span>{language === 'hi' ? 'शिकायत करें' : 'Report'}</span>
-        </button>
       </div>
+
+      {/* City Photo Carousel */}
+      <section aria-label={t.frontCityTagline} className="space-y-2.5">
+        <div
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+          className="relative w-full aspect-[16/10] rounded-[18px] overflow-hidden shadow-md bg-[#1565C0] select-none"
+        >
+          {SLIDE_IMAGES.map((src, idx) => {
+            const isActive = idx === activeSlide;
+            const slideText = t.frontCarouselSlides[idx] || currentMeta;
+            const isFailed = Boolean(failedSlides[idx]);
+
+            return (
+              <div
+                key={idx}
+                aria-hidden={!isActive}
+                className={`absolute inset-0 transition-opacity duration-500 ${
+                  isActive ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
+                }`}
+              >
+                {isFailed ? (
+                  <div className="w-full h-full bg-gradient-to-br from-[#1976D2] to-[#0D47A1] flex flex-col items-center justify-center text-white/90 gap-2 p-4 text-center">
+                    <Landmark className="w-10 h-10" />
+                    <span className="text-sm font-bold">{slideText.title}</span>
+                  </div>
+                ) : (
+                  <img
+                    src={src}
+                    alt={slideText.title}
+                    referrerPolicy="no-referrer"
+                    onError={() =>
+                      setFailedSlides((prev) => ({
+                        ...prev,
+                        [idx]: true,
+                      }))
+                    }
+                    className="w-full h-full object-cover"
+                  />
+                )}
+              </div>
+            );
+          })}
+
+          {/* Measured Contrast Scrim + Caption */}
+          <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-4 pt-10 pb-3.5">
+            <h2 className="text-[15px] font-bold text-white leading-snug">
+              {currentMeta.title}
+            </h2>
+            <p className="text-[11.5px] text-white/90 leading-snug mt-0.5 line-clamp-2">
+              {currentMeta.subtitle}
+            </p>
+          </div>
+
+          {/* Carousel Prev / Next Controls */}
+          <button
+            type="button"
+            onClick={goPrev}
+            aria-label={t.previous}
+            className="absolute left-2 top-1/2 -translate-y-1/2 z-20 min-h-[40px] min-w-[40px] rounded-full bg-black/35 hover:bg-black/55 text-white flex items-center justify-center backdrop-blur-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
+            onClick={goNext}
+            aria-label={t.next}
+            className="absolute right-2 top-1/2 -translate-y-1/2 z-20 min-h-[40px] min-w-[40px] rounded-full bg-black/35 hover:bg-black/55 text-white flex items-center justify-center backdrop-blur-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            <ChevronRight className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Carousel Pagination Indicators + Quiet City Tagline */}
+        <div className="flex items-center justify-between px-1">
+          <span className="text-[11px] font-semibold text-[var(--mnp-text-muted)]">
+            {t.frontCityTagline}
+          </span>
+          <div className="flex items-center gap-1.5" role="tablist" aria-label="City photos">
+            {SLIDE_IMAGES.map((_, idx) => {
+              const isActive = idx === activeSlide;
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  aria-label={`Slide ${idx + 1}`}
+                  onClick={() => setActiveSlide(idx)}
+                  className={`h-2 rounded-full transition-all ${
+                    isActive
+                      ? 'w-5 bg-[var(--mnp-primary)]'
+                      : 'w-2 bg-[var(--mnp-border-strong)] hover:bg-[var(--mnp-primary)]/50'
+                  }`}
+                />
+              );
+            })}
+          </div>
+        </div>
+      </section>
 
       {/* Signature Azure Rounded Services Panel (3x3 White Floating Cards) */}
       <section aria-labelledby="home-services-title" className="space-y-3">
@@ -317,14 +442,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       onNavigate(tile.screen);
                     }
                   }}
-                  className="min-h-[96px] rounded-[14px] bg-white dark:bg-[#16202C] p-2.5 shadow-sm flex flex-col items-center justify-center gap-1.5 text-center active:scale-[0.97] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  className="min-h-[102px] rounded-[14px] bg-white dark:bg-[#16202C] p-2.5 shadow-sm flex flex-col items-center justify-center gap-1.5 text-center active:scale-[0.97] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                 >
                   <span
                     className={`w-11 h-11 rounded-[12px] flex items-center justify-center shrink-0 shadow-xs ${tile.iconTint}`}
                   >
                     <Icon className="w-5 h-5" />
                   </span>
-                  <span className="text-[11px] font-bold text-[var(--mnp-text)] leading-tight line-clamp-2">
+                  <span className="text-[11px] font-bold text-[var(--mnp-text)] leading-tight line-clamp-3">
                     {tile.label}
                   </span>
                 </button>
@@ -482,7 +607,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         <div className="space-y-2.5">
-          {SEED_ACHIEVEMENTS.slice(0, 3).map((ach) => {
+          {achievements.slice(0, 3).map((ach) => {
             const displayPhoto = ach.photoAfter || ach.photo || ach.photoBefore;
             return (
               <button
@@ -508,8 +633,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
                   <div className="flex-1 min-w-0 space-y-1">
                     <div className="flex items-center justify-between gap-1 flex-wrap">
-                      <span className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800 inline-flex items-center gap-1">
-                        <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                      <span className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-full border inline-flex items-center gap-1 ${
+                        ach.statusBadgeHi?.includes('पूर्ण')
+                          ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800'
+                          : ach.statusBadgeHi?.includes('प्रगति')
+                          ? 'text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 border-blue-200 dark:border-blue-800'
+                          : ach.statusBadgeHi?.includes('स्वीकृत')
+                          ? 'text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800'
+                          : 'text-purple-700 dark:text-purple-400 bg-purple-50 dark:bg-purple-950/60 border-purple-200 dark:border-purple-800'
+                      }`}>
+                        <CheckCircle2 className="w-3 h-3 shrink-0" />
                         <span>{language === 'hi' ? ach.statusBadgeHi : ach.statusBadgeEn}</span>
                       </span>
 

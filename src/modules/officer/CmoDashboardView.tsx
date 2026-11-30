@@ -8,7 +8,6 @@ import {
   Eye,
   FileText,
   Filter,
-  IndianRupee,
   Search,
   Star,
 } from 'lucide-react';
@@ -400,32 +399,6 @@ export const CmoDashboardView: React.FC<CmoDashboardViewProps> = ({ role = 'cmo'
                   ))}
                 </tbody>
               </table>
-            </div>
-          </section>
-
-          {/* Tax Payments & Notices Summary */}
-          <section className={`${UI.card} p-3.5 space-y-2.5`}>
-            <h2 className={UI.sectionTitle}>{t.municipalSummaryTitle}</h2>
-            <div className="grid grid-cols-2 gap-2.5 tabular-nums">
-              <div className={`${UI.surfaceMuted} p-3 space-y-1`}>
-                <div className="flex items-center gap-1 text-xs text-[var(--mnp-text-secondary)]">
-                  <IndianRupee className="w-3.5 h-3.5 text-[var(--mnp-primary)]" />
-                  <span>{t.taxPaymentsCount}</span>
-                </div>
-                <div className="text-lg font-bold text-[var(--mnp-text)]">{payments.length}</div>
-                <div className="text-xs font-bold text-[var(--mnp-success)]">
-                  ₹{stats.taxTotal.toLocaleString('en-IN')}
-                </div>
-              </div>
-
-              <div className={`${UI.surfaceMuted} p-3 space-y-1`}>
-                <div className="flex items-center gap-1 text-xs text-[var(--mnp-text-secondary)]">
-                  <FileText className="w-3.5 h-3.5 text-[var(--mnp-primary)]" />
-                  <span>{t.activeNoticesCount}</span>
-                </div>
-                <div className="text-lg font-bold text-[var(--mnp-text)]">{notices.length}</div>
-                <div className="text-xs text-[var(--mnp-text-muted)]">{t.tabNotices}</div>
-              </div>
             </div>
           </section>
         </>
