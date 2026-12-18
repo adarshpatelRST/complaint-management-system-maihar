@@ -13,7 +13,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { WARDS } from '../../constants';
-import { CAN_SWITCH_PORTAL } from '../../config/appFlavor';
+import { BYPASS_OTP, BYPASS_OTP_CODE, CAN_SWITCH_PORTAL } from '../../config/appFlavor';
 import { apiClient, isLiveApiEnabled } from '../../services/apiClient';
 import { UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
@@ -146,6 +146,37 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
     setIsSubmitting(true);
     try {
       setMobile(cleaned);
+
+      if (BYPASS_OTP) {
+        if (!isLiveApiEnabled()) {
+          if (authTab === 'login') {
+            const res = loginCitizen(cleaned);
+            if (!res.ok && res.error) {
+              setError(res.error);
+            }
+          } else {
+            registerCitizen(cleaned, name.trim(), ward);
+          }
+          return;
+        }
+
+        try {
+          const verifiedCitizen = await apiClient.verifyCitizenOtp({
+            mobile: cleaned,
+            otp: BYPASS_OTP_CODE,
+            ...(authTab === 'register' ? { name: name.trim(), wardId: ward } : {}),
+          });
+          registerCitizen(verifiedCitizen.mobile, verifiedCitizen.name, verifiedCitizen.ward);
+          return;
+        } catch (bypassErr) {
+          // If backend doesn't have BYPASS_OTP=true enabled, fall back to normal OTP step
+          const msg = bypassErr instanceof Error ? bypassErr.message : '';
+          if (!msg.toLowerCase().includes('otp expired or not requested')) {
+            throw bypassErr;
+          }
+        }
+      }
+
       await dispatchOtp(cleaned);
       setStep('otp');
       setTimer(30);
@@ -385,9 +416,23 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 disabled={isSubmitting}
                 className={`${UI.btnPrimary} w-full min-h-[50px] flex items-center justify-center gap-2 disabled:opacity-60`}
               >
-                <span>{t.sendOtp}</span>
+                <span>
+                  {BYPASS_OTP
+                    ? authTab === 'login'
+                      ? t.citizenLoginTab
+                      : t.citizenRegisterTab
+                    : t.sendOtp}
+                </span>
                 <ArrowRight className="w-4 h-4" />
               </button>
+
+              {BYPASS_OTP && (
+                <p className="text-[11px] text-center font-semibold text-[var(--mnp-primary)] bg-[var(--mnp-primary-soft)] rounded-[10px] px-3 py-2">
+                  {language === 'hi'
+                    ? 'QA / Dev मोड: OTP सत्यापन बाईपास सक्रिय है'
+                    : 'QA / Dev Mode: OTP bypass enabled via VITE_BYPASS_OTP'}
+                </p>
+              )}
             </form>
           ) : (
             <form onSubmit={handleVerifyOtp} className="space-y-4">

@@ -24,6 +24,25 @@ authRoutes.post('/citizen/otp/send', async (req, res) => {
 
   const { mobile, purpose } = parsed.data;
 
+  if (purpose === 'citizen_login') {
+    const existing = await query(`SELECT id FROM citizens WHERE mobile = $1 AND deleted_at IS NULL`, [mobile]);
+    if (existing.rowCount === 0) {
+      res.status(404).json({ error: 'Citizen not registered. Please sign up first.' });
+      return;
+    }
+  }
+
+  if (env.bypassOtp) {
+    res.json({
+      ok: true,
+      provider: 'bypass',
+      expiresInSeconds: 300,
+      bypassOtp: true,
+      devOtp: env.bypassOtpCode,
+    });
+    return;
+  }
+
   // Rate-limit: max 3 OTPs in last 10 minutes
   const recent = await query<{ count: string }>(
     `SELECT COUNT(*)::text AS count FROM otp_sessions
@@ -33,14 +52,6 @@ authRoutes.post('/citizen/otp/send', async (req, res) => {
   if (Number(recent.rows[0]?.count || '0') >= 3) {
     res.status(429).json({ error: 'Too many OTP requests. Please wait 10 minutes.' });
     return;
-  }
-
-  if (purpose === 'citizen_login') {
-    const existing = await query(`SELECT id FROM citizens WHERE mobile = $1 AND deleted_at IS NULL`, [mobile]);
-    if (existing.rowCount === 0) {
-      res.status(404).json({ error: 'Citizen not registered. Please sign up first.' });
-      return;
-    }
   }
 
   const otp = String(crypto.randomInt(100000, 999999));
@@ -76,32 +87,36 @@ authRoutes.post('/citizen/otp/verify', async (req, res) => {
   }
 
   const { mobile, otp, name, wardId } = parsed.data;
-  const sessionRes = await query<{ id: string; otp_hash: string; attempts: number }>(
-    `SELECT id, otp_hash, attempts FROM otp_sessions
-     WHERE mobile = $1 AND verified_at IS NULL AND expires_at > NOW()
-     ORDER BY created_at DESC LIMIT 1`,
-    [mobile]
-  );
+  const isBypassed = env.bypassOtp && otp === env.bypassOtpCode;
 
-  const session = sessionRes.rows[0];
-  if (!session) {
-    res.status(400).json({ error: 'OTP expired or not requested' });
-    return;
+  if (!isBypassed) {
+    const sessionRes = await query<{ id: string; otp_hash: string; attempts: number }>(
+      `SELECT id, otp_hash, attempts FROM otp_sessions
+       WHERE mobile = $1 AND verified_at IS NULL AND expires_at > NOW()
+       ORDER BY created_at DESC LIMIT 1`,
+      [mobile]
+    );
+
+    const session = sessionRes.rows[0];
+    if (!session) {
+      res.status(400).json({ error: 'OTP expired or not requested' });
+      return;
+    }
+
+    if (session.attempts >= 5) {
+      res.status(429).json({ error: 'Too many invalid OTP attempts. Request a new OTP.' });
+      return;
+    }
+
+    const matched = await bcrypt.compare(otp, session.otp_hash);
+    if (!matched) {
+      await query(`UPDATE otp_sessions SET attempts = attempts + 1 WHERE id = $1`, [session.id]);
+      res.status(401).json({ error: 'Incorrect OTP' });
+      return;
+    }
+
+    await query(`UPDATE otp_sessions SET verified_at = NOW() WHERE id = $1`, [session.id]);
   }
-
-  if (session.attempts >= 5) {
-    res.status(429).json({ error: 'Too many invalid OTP attempts. Request a new OTP.' });
-    return;
-  }
-
-  const matched = await bcrypt.compare(otp, session.otp_hash);
-  if (!matched) {
-    await query(`UPDATE otp_sessions SET attempts = attempts + 1 WHERE id = $1`, [session.id]);
-    res.status(401).json({ error: 'Incorrect OTP' });
-    return;
-  }
-
-  await query(`UPDATE otp_sessions SET verified_at = NOW() WHERE id = $1`, [session.id]);
 
   let citizenRes = await query<{ id: string; mobile: string; name: string; ward_id: number }>(
     `SELECT id, mobile, name, ward_id FROM citizens WHERE mobile = $1 AND deleted_at IS NULL`,

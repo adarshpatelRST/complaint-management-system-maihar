@@ -9,6 +9,12 @@ export const APP_FLAVOR: AppFlavor =
 
 export const CAN_SWITCH_PORTAL = APP_FLAVOR === 'all';
 
+export const BYPASS_OTP =
+  ((import.meta.env.VITE_BYPASS_OTP as string | undefined) || '').toLowerCase() === 'true';
+
+export const BYPASS_OTP_CODE =
+  (import.meta.env.VITE_BYPASS_OTP_CODE as string | undefined)?.trim() || '123456';
+
 export const API_CONFIG = {
   baseUrl: (import.meta.env.VITE_API_BASE_URL as string | undefined) || '',
   mapTileUrl:

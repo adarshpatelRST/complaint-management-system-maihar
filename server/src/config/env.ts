@@ -22,4 +22,7 @@ export const env = {
   smsDltTemplateId: process.env.SMS_DLT_TEMPLATE_ID || '',
   nominatimUrl: process.env.NOMINATIM_URL || 'https://nominatim.openstreetmap.org',
   nominatimUserAgent: process.env.NOMINATIM_USER_AGENT || 'MaiharNagarPalikaSeva/1.0',
+  bypassOtp:
+    process.env.BYPASS_OTP === 'true' && (process.env.NODE_ENV || 'development') !== 'production',
+  bypassOtpCode: (process.env.BYPASS_OTP_CODE || '123456').trim() || '123456',
 };
