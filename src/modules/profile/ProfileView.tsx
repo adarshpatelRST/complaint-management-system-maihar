@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  AlertTriangle,
   ChevronRight,
   ClipboardList,
   FileText,
@@ -10,13 +11,12 @@ import {
   MapPin,
   Moon,
   Phone,
-  RotateCcw,
   ShieldCheck,
   Sun,
+  Trash2,
   User,
 } from 'lucide-react';
 import { WARDS } from '../../constants';
-import { PWAInstallButton } from '../../components/PWAInstallButton';
 import { UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
 import { CitizenScreen } from '../../types';
@@ -38,12 +38,34 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     darkMode,
     toggleDarkMode,
     updateCitizenWard,
-    resetDemoData,
     signOutCitizen,
+    deleteCitizenAccount,
     t,
   } = useApp();
 
-  const [showResetModal, setShowResetModal] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+
+  const handleConfirmDeleteAccount = async () => {
+    setDeletingAccount(true);
+    setDeleteError('');
+    try {
+      await deleteCitizenAccount();
+      setShowDeleteConfirm(false);
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error
+          ? err.message
+          : language === 'hi'
+            ? 'खाता हटाने में त्रुटि हुई। कृपया पुनः प्रयास करें।'
+            : 'Unable to delete account. Please try again.'
+      );
+    } finally {
+      setDeletingAccount(false);
+    }
+  };
+
   const myCount = complaints.filter((c) => c.mobile === citizen.mobile).length;
 
   return (
@@ -209,20 +231,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       </section>
 
-      {/* PWA Install Prompt Button */}
-      <PWAInstallButton />
-
-      {/* Reset Demo Data & Sign Out */}
-      <div className="space-y-2.5 pt-1">
-        <button
-          type="button"
-          onClick={() => setShowResetModal(true)}
-          className={`${UI.btnDangerOutline} w-full flex items-center justify-center gap-2`}
-        >
-          <RotateCcw className="w-4 h-4" />
-          <span>{t.resetDemoData}</span>
-        </button>
-
+      {/* Sign Out & Account Deletion */}
+      <div className="pt-1 space-y-2.5">
         <button
           type="button"
           onClick={signOutCitizen}
@@ -231,42 +241,80 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <LogOut className="w-4 h-4" />
           <span>{t.signOutDemo}</span>
         </button>
+
+        {!showDeleteConfirm ? (
+          <button
+            type="button"
+            onClick={() => {
+              setDeleteError('');
+              setShowDeleteConfirm(true);
+            }}
+            className="w-full min-h-[44px] px-4 rounded-[12px] border border-[var(--mnp-danger)]/35 bg-[var(--mnp-danger-bg)]/60 hover:bg-[var(--mnp-danger-bg)] text-[var(--mnp-danger)] text-xs font-bold flex items-center justify-center gap-2 transition-colors"
+          >
+            <Trash2 className="w-4 h-4" />
+            <span>{language === 'hi' ? 'मेरा खाता स्थायी रूप से हटाएं' : 'Delete My Account'}</span>
+          </button>
+        ) : (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={language === 'hi' ? 'खाता हटाने की पुष्टि' : 'Confirm Account Deletion'}
+            className={`${UI.card} border-[var(--mnp-danger)]/40 bg-[var(--mnp-danger-bg)]/40 p-4 space-y-3`}
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-5 h-5 text-[var(--mnp-danger)] shrink-0 mt-0.5" />
+              <div className="space-y-1 text-xs">
+                <p className="font-bold text-[var(--mnp-text)]">
+                  {language === 'hi'
+                    ? 'क्या आप वाकई अपना खाता हटाना चाहते हैं?'
+                    : 'Permanently delete your account?'}
+                </p>
+                <p className="text-[var(--mnp-text-secondary)] leading-relaxed">
+                  {language === 'hi'
+                    ? 'यह क्रिया वापस नहीं ली जा सकती। आपका प्रोफ़ाइल और व्यक्तिगत लॉगिन डेटा हटा दिया जाएगा।'
+                    : 'This action cannot be undone. Your profile and personal account access will be permanently removed.'}
+                </p>
+              </div>
+            </div>
+            {deleteError && (
+              <p className={UI.errorText} role="alert">
+                {deleteError}
+              </p>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={deletingAccount}
+                onClick={() => setShowDeleteConfirm(false)}
+                className={`${UI.btnOutline} text-xs`}
+              >
+                {language === 'hi' ? 'रद्द करें' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                disabled={deletingAccount}
+                onClick={handleConfirmDeleteAccount}
+                className="min-h-[44px] px-4 rounded-[12px] bg-[var(--mnp-danger)] hover:opacity-90 text-white text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-60"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>
+                  {deletingAccount
+                    ? language === 'hi'
+                      ? 'हटाया जा रहा है...'
+                      : 'Deleting...'
+                    : language === 'hi'
+                      ? 'हाँ, खाता हटाएं'
+                      : 'Confirm Delete'}
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       <p className="text-center text-[11px] text-[var(--mnp-text-muted)] pt-1">
         {t.appVersionNote}
       </p>
-
-      {/* Clean Confirmation Dialog */}
-      {showResetModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
-          <div className="w-full max-w-xs rounded-[18px] bg-[var(--mnp-surface)] border border-[var(--mnp-border)] shadow-2xl p-5 space-y-4">
-            <h3 className="text-base font-bold text-[var(--mnp-text)]">{t.resetConfirmTitle}</h3>
-            <p className="text-xs text-[var(--mnp-text-secondary)] leading-relaxed">
-              {t.resetConfirmBody}
-            </p>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setShowResetModal(false)}
-                className={`${UI.btnOutline} flex-1 text-xs`}
-              >
-                {t.cancel}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  resetDemoData();
-                  setShowResetModal(false);
-                }}
-                className="flex-1 min-h-[48px] rounded-[12px] bg-[var(--mnp-error)] text-white text-xs font-bold"
-              >
-                {t.confirm}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

@@ -1,22 +1,25 @@
 import { API_CONFIG } from '../config/appFlavor';
 import {
   AchievementItem,
+  AppNotification,
   CitizenProfile,
   Complaint,
   Employee,
   JcbBooking,
   NewsItem,
+  Notice,
+  TempleLiveFeed,
   WaterTankerBooking,
 } from '../types';
 
 const TOKEN_STORAGE_KEY = 'maihar_auth_tokens_v1';
 
-interface AuthTokens {
+export interface AuthTokens {
   accessToken: string;
   refreshToken: string;
 }
 
-function getTokens(): AuthTokens | null {
+export function getTokens(): AuthTokens | null {
   try {
     const raw = localStorage.getItem(TOKEN_STORAGE_KEY);
     return raw ? (JSON.parse(raw) as AuthTokens) : null;
@@ -39,6 +42,11 @@ export function setTokens(tokens: AuthTokens | null) {
 
 export function isLiveApiEnabled(): boolean {
   return Boolean(API_CONFIG.baseUrl && API_CONFIG.baseUrl.trim().length > 0);
+}
+
+function getApiOrigin(): string {
+  const base = API_CONFIG.baseUrl.replace(/\/$/, '');
+  return base.replace(/\/v1$/i, '');
 }
 
 async function apiRequest<T>(
@@ -107,6 +115,21 @@ export const apiClient = {
     return data.citizen;
   },
 
+  getMyCitizenProfile() {
+    return apiRequest<{ citizen: CitizenProfile & { id: string } }>('/auth/citizen/me');
+  },
+
+  updateCitizenProfile(patch: { name?: string; wardId?: number }) {
+    return apiRequest<{ citizen: CitizenProfile & { id: string } }>('/auth/citizen/me', {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  },
+
+  deleteMyCitizenAccount() {
+    return apiRequest<{ ok: boolean }>('/auth/citizen/me', { method: 'DELETE' });
+  },
+
   // Auth - Officer
   async loginOfficer(identifier: string, password: string) {
     const data = await apiRequest<{
@@ -125,36 +148,43 @@ export const apiClient = {
     setTokens(null);
   },
 
-  // S3 Presigned Upload
-  async uploadPhotoBlob(blob: Blob, folder: 'complaints' | 'works' | 'news' = 'complaints') {
-    const contentType = blob.type === 'image/webp' ? 'image/webp' : 'image/jpeg';
-    const presign = await apiRequest<{
-      mode: 's3' | 'mock';
-      uploadUrl: string | null;
-      publicUrl: string;
-    }>('/citizen/uploads/presign', {
+  // PostgreSQL Media Storage (uploads binary directly to media_files BYTEA)
+  async uploadDataUrlToPostgres(
+    dataUrl: string,
+    folder: 'complaints' | 'works' | 'news' | 'general' = 'complaints',
+    fileName?: string
+  ): Promise<string> {
+    if (!dataUrl || !dataUrl.startsWith('data:')) {
+      return dataUrl;
+    }
+    const mimeMatch = dataUrl.match(/^data:([^;]+);base64,/);
+    const mimeType =
+      mimeMatch && (mimeMatch[1] === 'image/webp' || mimeMatch[1] === 'image/png' || mimeMatch[1] === 'application/pdf')
+        ? mimeMatch[1]
+        : 'image/jpeg';
+
+    const res = await apiRequest<{ id: string; url: string; sizeBytes: number }>('/media/upload', {
       method: 'POST',
-      body: JSON.stringify({ folder, contentType }),
+      body: JSON.stringify({
+        folder,
+        mimeType,
+        fileName,
+        dataBase64: dataUrl,
+      }),
     });
 
-    if (presign.mode === 's3' && presign.uploadUrl) {
-      const uploadRes = await fetch(presign.uploadUrl, {
-        method: 'PUT',
-        headers: { 'Content-Type': contentType },
-        body: blob,
-      });
-      if (!uploadRes.ok) {
-        throw new Error('Failed to upload image to S3');
-      }
-    }
-    return presign.publicUrl;
+    const origin = getApiOrigin();
+    return res.url.startsWith('http') ? res.url : `${origin}${res.url}`;
   },
 
   // Public bootstrap & feeds
   getPublicBootstrap() {
-    return apiRequest<{ wards: unknown[]; categories: unknown[]; notices: unknown[]; templeFeed: unknown }>(
-      '/public/bootstrap'
-    );
+    return apiRequest<{
+      wards: unknown[];
+      categories: unknown[];
+      notices: Notice[];
+      templeFeed: TempleLiveFeed | null;
+    }>('/public/bootstrap');
   },
   getMunicipalWorks() {
     return apiRequest<{ works: AchievementItem[] }>('/public/works');
@@ -163,7 +193,7 @@ export const apiClient = {
     return apiRequest<{ news: NewsItem[] }>('/public/news');
   },
 
-  // Citizen Complaints & Bookings
+  // Citizen Complaints, Bookings & Notifications
   getMyComplaints() {
     return apiRequest<{ complaints: Complaint[] }>('/citizen/complaints');
   },
@@ -197,7 +227,7 @@ export const apiClient = {
     return apiRequest<{ bookings: WaterTankerBooking[] }>('/citizen/bookings/tanker');
   },
   createTankerBooking(payload: Record<string, unknown>) {
-    return apiRequest<{ booking: { id: string } }>('/citizen/bookings/tanker', {
+    return apiRequest<{ booking: WaterTankerBooking }>('/citizen/bookings/tanker', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
@@ -206,13 +236,19 @@ export const apiClient = {
     return apiRequest<{ bookings: JcbBooking[] }>('/citizen/bookings/jcb');
   },
   createJcbBooking(payload: Record<string, unknown>) {
-    return apiRequest<{ booking: { id: string } }>('/citizen/bookings/jcb', {
+    return apiRequest<{ booking: JcbBooking }>('/citizen/bookings/jcb', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
   },
+  getMyNotifications() {
+    return apiRequest<{ notifications: AppNotification[] }>('/citizen/notifications');
+  },
+  markAllNotificationsRead() {
+    return apiRequest<{ ok: boolean }>('/citizen/notifications/read-all', { method: 'POST' });
+  },
 
-  // Officer Endpoints
+  // Officer & Admin Endpoints
   getScopedOfficerComplaints() {
     return apiRequest<{ complaints: Complaint[] }>('/officer/complaints');
   },
@@ -220,6 +256,12 @@ export const apiClient = {
     return apiRequest<{ ok: boolean }>(`/officer/complaints/${id}/assign`, {
       method: 'POST',
       body: JSON.stringify({ staffId, note }),
+    });
+  },
+  addOfficerDirective(id: string, note: string) {
+    return apiRequest<{ ok: boolean }>(`/officer/complaints/${id}/directive`, {
+      method: 'POST',
+      body: JSON.stringify({ note }),
     });
   },
   startComplaintWork(id: string) {
@@ -231,6 +273,93 @@ export const apiClient = {
     return apiRequest<{ ok: boolean }>(`/officer/complaints/${id}/resolve`, {
       method: 'POST',
       body: JSON.stringify({ afterPhoto, remark }),
+    });
+  },
+  getAdminEmployees() {
+    return apiRequest<{ employees: Employee[] }>('/officer/admin/employees');
+  },
+  addEmployee(payload: Omit<Employee, 'id' | 'active'> & { password?: string }) {
+    return apiRequest<{ employee: Employee }>('/officer/admin/employees', {
+      method: 'POST',
+      body: JSON.stringify({ ...payload, password: payload.password || payload.pin }),
+    });
+  },
+  updateEmployee(id: string, patch: Partial<Employee>) {
+    return apiRequest<{ employee: Employee | null }>(`/officer/admin/employees/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  },
+  deleteEmployee(id: string) {
+    return apiRequest<{ ok: boolean }>(`/officer/admin/employees/${id}`, { method: 'DELETE' });
+  },
+  addWork(item: Omit<AchievementItem, 'id'>) {
+    return apiRequest<{ id: string }>('/officer/admin/works', {
+      method: 'POST',
+      body: JSON.stringify(item),
+    });
+  },
+  updateWork(id: string, patch: Partial<AchievementItem>) {
+    return apiRequest<{ ok: boolean }>(`/officer/admin/works/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  },
+  deleteWork(id: string) {
+    return apiRequest<{ ok: boolean }>(`/officer/admin/works/${id}`, { method: 'DELETE' });
+  },
+  addNews(item: Omit<NewsItem, 'id'>) {
+    return apiRequest<{ id: string }>('/officer/admin/news', {
+      method: 'POST',
+      body: JSON.stringify(item),
+    });
+  },
+  updateNews(id: string, patch: Partial<NewsItem>) {
+    return apiRequest<{ ok: boolean }>(`/officer/admin/news/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  },
+  deleteNews(id: string) {
+    return apiRequest<{ ok: boolean }>(`/officer/admin/news/${id}`, { method: 'DELETE' });
+  },
+  addNotice(item: Omit<Notice, 'id'>) {
+    return apiRequest<{ id: string }>('/officer/admin/notices', {
+      method: 'POST',
+      body: JSON.stringify(item),
+    });
+  },
+  updateNotice(id: string, patch: Partial<Notice>) {
+    return apiRequest<{ ok: boolean }>(`/officer/admin/notices/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  },
+  deleteNotice(id: string) {
+    return apiRequest<{ ok: boolean }>(`/officer/admin/notices/${id}`, { method: 'DELETE' });
+  },
+  updateTempleFeed(patch: Partial<TempleLiveFeed>) {
+    return apiRequest<{ ok: boolean }>('/officer/admin/temple-feed', {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  },
+  getAdminTankerBookings() {
+    return apiRequest<{ bookings: WaterTankerBooking[] }>('/officer/admin/bookings/tanker');
+  },
+  updateTankerBooking(id: string, patch: Partial<WaterTankerBooking>) {
+    return apiRequest<{ ok: boolean }>(`/officer/admin/bookings/tanker/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  },
+  getAdminJcbBookings() {
+    return apiRequest<{ bookings: JcbBooking[] }>('/officer/admin/bookings/jcb');
+  },
+  updateJcbBooking(id: string, patch: Partial<JcbBooking>) {
+    return apiRequest<{ ok: boolean }>(`/officer/admin/bookings/jcb/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
     });
   },
 };

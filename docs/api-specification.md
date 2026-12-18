@@ -28,14 +28,15 @@
 
 ---
 
-## 2. Media Uploads (AWS S3 Presigned URLs)
-Replaces client-side base64 strings from demo `PhotoPicker`:
+## 2. Media & File Storage (PostgreSQL BYTEA)
+Images and documents are stored directly inside PostgreSQL (`media_files` table):
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `POST` | `/uploads/presign` | `{ folder: "complaints" \| "works" \| "news", contentType: "image/jpeg" \| "image/webp" }` → Returns `{ uploadUrl, publicUrl, key }` |
+| `POST` | `/media/upload` | Authenticated `{ folder, mimeType, fileName?, dataBase64 }` (max 5 MB) → Stores binary in `media_files` and returns `{ id, url: "/v1/media/:id", sizeBytes }` |
+| `GET` | `/media/:id` | Streams image/file binary directly from PostgreSQL with `Content-Type` and immutable cache headers |
 
-*Note*: Citizen complaint photos from mobile (`@capacitor/camera`) are captured live (`CameraSource.Camera`), compressed client-side (`max 1200px`), and uploaded directly to S3 via `uploadUrl`.
+*Note*: Citizen complaint photos from mobile (`@capacitor/camera`) are captured live (`CameraSource.Camera`), compressed client-side (`max 1200px`), and stored directly inside PostgreSQL.
 
 ---
 

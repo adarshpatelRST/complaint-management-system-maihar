@@ -2,7 +2,6 @@ import React from 'react';
 import { ArrowLeft, Bell, Landmark, Moon, ShieldCheck, Sun, User } from 'lucide-react';
 import { CAN_SWITCH_PORTAL } from '../config/appFlavor';
 import { useApp } from '../store/AppContext';
-import { PWAInstallButton } from './PWAInstallButton';
 
 interface TopBarProps {
   title: string;
@@ -86,9 +85,6 @@ export const TopBar: React.FC<TopBarProps> = ({
             )}
           </button>
         )}
-        <div className="hidden md:flex items-center">
-          <PWAInstallButton compact />
-        </div>
         <button
           type="button"
           onClick={toggleDarkMode}

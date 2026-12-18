@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { APP_FLAVOR, resolveInitialAppMode } from '../config/appFlavor';
-import { apiClient, isLiveApiEnabled } from '../services/apiClient';
+import { apiClient, getTokens, isLiveApiEnabled } from '../services/apiClient';
 import { HELPLINES, SAMPLE_PHOTOS } from '../constants';
 import {
   createSeedComplaints,
@@ -50,8 +50,8 @@ import {
   NewsItem,
 } from '../types';
 
-const STORAGE_KEY = 'maihar_nagar_palika_demo_v7';
-const LEGACY_STORAGE_KEY = 'maihar_nagar_palika_demo_v6';
+const STORAGE_KEY = 'maihar_nagar_palika_portal_v1';
+const LEGACY_STORAGE_KEY = 'maihar_nagar_palika_demo_v7';
 
 function normalizeComplaintPhoto(url?: string): string | undefined {
   if (!url) return url;
@@ -90,35 +90,37 @@ interface PersistedState {
 }
 
 function buildInitialState(): PersistedState {
+  const live = isLiveApiEnabled();
   return {
     language: 'hi',
     darkMode: false,
     appMode: resolveInitialAppMode('citizen'),
     officerRole: null,
     loggedInEmployeeId: null,
-    activeStaffId:
-      SEED_EMPLOYEES.find((e) => e.role === 'field_staff')?.id || SEED_EMPLOYEES[0].id,
+    activeStaffId: live
+      ? ''
+      : SEED_EMPLOYEES.find((e) => e.role === 'field_staff')?.id || SEED_EMPLOYEES[0].id,
     citizen: {
       isAuthenticated: false,
-      mobile: DEFAULT_CITIZEN_MOBILE,
-      name: DEFAULT_CITIZEN_NAME,
+      mobile: live ? '' : DEFAULT_CITIZEN_MOBILE,
+      name: live ? '' : DEFAULT_CITIZEN_NAME,
       ward: DEFAULT_CITIZEN_WARD,
     },
-    citizens: SEED_CITIZENS,
-    employees: SEED_EMPLOYEES,
-    complaints: createSeedComplaints(),
-    taxAccounts: SEED_TAX_ACCOUNTS,
-    payments: SEED_PAYMENTS,
+    citizens: live ? [] : SEED_CITIZENS,
+    employees: live ? [] : SEED_EMPLOYEES,
+    complaints: live ? [] : createSeedComplaints(),
+    taxAccounts: live ? [] : SEED_TAX_ACCOUNTS,
+    payments: live ? [] : SEED_PAYMENTS,
     notices: SEED_NOTICES,
-    lostAndFound: SEED_LOST_FOUND,
-    notifications: createSeedNotifications(),
+    lostAndFound: live ? [] : SEED_LOST_FOUND,
+    notifications: live ? [] : createSeedNotifications(),
     contacts: SEED_CONTACTS,
     wardDirectory: SEED_WARD_DIRECTORY,
     garbageRoutes: SEED_GARBAGE_ROUTES.map((r) => ({ ...r, status: r.status || 'on_route' })),
     templeFeed: SEED_TEMPLE_FEED,
     helplines: HELPLINES,
-    waterTankerBookings: SEED_WATER_TANKER_BOOKINGS,
-    jcbBookings: SEED_JCB_BOOKINGS,
+    waterTankerBookings: live ? [] : SEED_WATER_TANKER_BOOKINGS,
+    jcbBookings: live ? [] : SEED_JCB_BOOKINGS,
     achievements: SEED_ACHIEVEMENTS,
     news: SEED_NEWS,
   };
@@ -234,6 +236,7 @@ interface AppContextValue extends PersistedState {
   registerCitizen: (mobile: string, name: string, ward: number) => void;
   completeOnboarding: (mobile: string, name: string, ward: number) => void;
   signOutCitizen: () => void;
+  deleteCitizenAccount: () => Promise<void>;
   updateCitizenWard: (ward: number) => void;
 
   // Bookings (Water Tanker & JCB)
@@ -249,6 +252,7 @@ interface AppContextValue extends PersistedState {
     identifier: string,
     pin: string
   ) => { ok: boolean; error?: string; employee?: Employee };
+  setAuthenticatedEmployee: (employee: Employee) => void;
   logoutEmployee: () => void;
 
   // Complaints
@@ -329,21 +333,85 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     root.lang = state.language;
   }, [state.darkMode, state.language]);
 
+  const syncLiveCitizenData = async () => {
+    if (!isLiveApiEnabled() || !getTokens()) return;
+    try {
+      const [profileRes, compRes, tankerRes, jcbRes, notifRes] = await Promise.all([
+        apiClient.getMyCitizenProfile().catch(() => null),
+        apiClient.getMyComplaints().catch(() => null),
+        apiClient.getMyTankerBookings().catch(() => null),
+        apiClient.getMyJcbBookings().catch(() => null),
+        apiClient.getMyNotifications().catch(() => null),
+      ]);
+      setState((prev) => ({
+        ...prev,
+        citizen: profileRes?.citizen
+          ? {
+              isAuthenticated: true,
+              mobile: profileRes.citizen.mobile,
+              name: profileRes.citizen.name,
+              ward: profileRes.citizen.ward,
+            }
+          : prev.citizen,
+        complaints: compRes?.complaints ?? prev.complaints,
+        waterTankerBookings: tankerRes?.bookings ?? prev.waterTankerBookings,
+        jcbBookings: jcbRes?.bookings ?? prev.jcbBookings,
+        notifications: notifRes?.notifications ?? prev.notifications,
+      }));
+    } catch {
+      // Keep current state when offline or token expired
+    }
+  };
+
+  const syncLiveOfficerData = async () => {
+    if (!isLiveApiEnabled() || !getTokens()) return;
+    try {
+      const [compRes, empRes, tankerRes, jcbRes] = await Promise.all([
+        apiClient.getScopedOfficerComplaints().catch(() => null),
+        apiClient.getAdminEmployees().catch(() => null),
+        apiClient.getAdminTankerBookings().catch(() => null),
+        apiClient.getAdminJcbBookings().catch(() => null),
+      ]);
+      setState((prev) => ({
+        ...prev,
+        complaints: compRes?.complaints ?? prev.complaints,
+        employees: empRes?.employees?.length ? empRes.employees : prev.employees,
+        waterTankerBookings: tankerRes?.bookings ?? prev.waterTankerBookings,
+        jcbBookings: jcbRes?.bookings ?? prev.jcbBookings,
+      }));
+    } catch {
+      // Keep current state on network failure
+    }
+  };
+
   useEffect(() => {
     if (!isLiveApiEnabled()) return;
     let cancelled = false;
-    Promise.all([apiClient.getMunicipalWorks(), apiClient.getCityNews()])
-      .then(([worksRes, newsRes]) => {
-        if (cancelled) return;
-        setState((prev) => ({
-          ...prev,
-          achievements: worksRes.works?.length ? worksRes.works : prev.achievements,
-          news: newsRes.news?.length ? newsRes.news : prev.news,
-        }));
-      })
-      .catch(() => {
-        // Keep cached/seeded fallback when offline
-      });
+    Promise.allSettled([
+      apiClient.getPublicBootstrap(),
+      apiClient.getMunicipalWorks(),
+      apiClient.getCityNews(),
+    ]).then(([bootRes, worksRes, newsRes]) => {
+      if (cancelled) return;
+      const boot = bootRes.status === 'fulfilled' ? bootRes.value : null;
+      const works = worksRes.status === 'fulfilled' ? worksRes.value : null;
+      const news = newsRes.status === 'fulfilled' ? newsRes.value : null;
+      setState((prev) => ({
+        ...prev,
+        notices: boot?.notices?.length ? boot.notices : prev.notices,
+        templeFeed: boot?.templeFeed ? boot.templeFeed : prev.templeFeed,
+        achievements: works?.works?.length ? works.works : prev.achievements,
+        news: news?.news?.length ? news.news : prev.news,
+      }));
+    });
+
+    if (getTokens()) {
+      if (state.appMode === 'officer' || state.loggedInEmployeeId) {
+        void syncLiveOfficerData();
+      } else {
+        void syncLiveCitizenData();
+      }
+    }
     return () => {
       cancelled = true;
     };
@@ -436,14 +504,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       },
     }));
     pushNotification(
-      'लॉगिन सफल (डेमो SMS)',
-      'Login verified (Simulated SMS)',
+      'लॉगिन सफल',
+      'Login verified',
       `मैहर नगर पालिका सेवा में स्वागत है, ${found.name}।`,
       `Welcome back to Maihar Nagar Palika Seva, ${found.name}.`,
       'SMS',
       undefined,
       found.mobile
     );
+    if (isLiveApiEnabled() && getTokens()) {
+      void syncLiveCitizenData();
+    }
     return { ok: true };
   };
 
@@ -477,14 +548,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     });
     pushNotification(
-      'पंजीकरण सफल (डेमो SMS)',
-      'Registration Complete (Simulated SMS)',
+      'पंजीकरण सफल',
+      'Registration Complete',
       `मैहर नगर पालिका सेवा में आपका स्वागत है, ${cleanName}।`,
       `Welcome to Maihar Nagar Palika Seva, ${cleanName}.`,
       'SMS',
       undefined,
       cleaned
     );
+    if (isLiveApiEnabled() && getTokens()) {
+      void syncLiveCitizenData();
+    }
   };
 
   const completeOnboarding = (mobile: string, name: string, ward: number) => {
@@ -492,6 +566,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const signOutCitizen = () => {
+    apiClient.logout();
     setState((prev) => ({
       ...prev,
       citizen: {
@@ -499,6 +574,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isAuthenticated: false,
       },
     }));
+  };
+
+  const deleteCitizenAccount = async () => {
+    const targetMobile = state.citizen.mobile;
+    if (isLiveApiEnabled() && getTokens()) {
+      await apiClient.deleteMyCitizenAccount();
+      apiClient.logout();
+    }
+    setState((prev) => ({
+      ...prev,
+      citizen: {
+        isAuthenticated: false,
+        mobile: isLiveApiEnabled() ? '' : DEFAULT_CITIZEN_MOBILE,
+        name: isLiveApiEnabled() ? '' : DEFAULT_CITIZEN_NAME,
+        ward: DEFAULT_CITIZEN_WARD,
+      },
+      citizens: prev.citizens.filter((c) => c.mobile !== targetMobile),
+      complaints: prev.complaints.filter((c) => c.mobile !== targetMobile),
+      waterTankerBookings: prev.waterTankerBookings.filter((b) => b.citizenMobile !== targetMobile),
+      jcbBookings: prev.jcbBookings.filter((b) => b.citizenMobile !== targetMobile),
+      notifications: isLiveApiEnabled()
+        ? []
+        : prev.notifications.filter((n) => n.targetMobile !== targetMobile),
+    }));
+    showToast(
+      state.language === 'hi' ? 'खाता स्थायी रूप से हटाया गया' : 'Account Deleted',
+      state.language === 'hi'
+        ? 'आपका प्रोफ़ाइल और संबंधित डेटा हटा दिया गया है।'
+        : 'Your profile and personal records have been removed.',
+      'Info'
+    );
   };
 
   const updateCitizenWard = (ward: number) => {
@@ -509,6 +615,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         c.mobile === prev.citizen.mobile ? { ...c, ward } : c
       ),
     }));
+    if (isLiveApiEnabled() && getTokens()) {
+      void apiClient.updateCitizenProfile({ wardId: ward }).catch(() => {
+        showToast(
+          state.language === 'hi' ? 'वार्ड अपडेट सहेजने में त्रुटि' : 'Failed to sync ward',
+          undefined,
+          'Info'
+        );
+      });
+    }
   };
 
   const loginEmployee: AppContextValue['loginEmployee'] = (identifier, pin) => {
@@ -540,7 +655,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true, employee: matched };
   };
 
+  const setAuthenticatedEmployee = (emp: Employee) => {
+    setState((prev) => {
+      const exists = prev.employees.some((e) => e.id === emp.id || e.empCode === emp.empCode);
+      const nextEmployees = exists
+        ? prev.employees.map((e) => (e.id === emp.id || e.empCode === emp.empCode ? { ...e, ...emp } : e))
+        : [...prev.employees, emp];
+      return {
+        ...prev,
+        employees: nextEmployees,
+        loggedInEmployeeId: emp.id,
+        officerRole: emp.role,
+        activeStaffId: emp.role === 'field_staff' ? emp.id : prev.activeStaffId,
+      };
+    });
+    showToast(
+      state.language === 'hi' ? 'अधिकारी लॉगिन सफल' : 'Employee Login Successful',
+      `${state.language === 'hi' ? emp.nameHi : emp.nameEn} (${emp.empCode})`,
+      'Info'
+    );
+    if (isLiveApiEnabled() && getTokens()) {
+      void syncLiveOfficerData();
+    }
+  };
+
   const logoutEmployee = () => {
+    apiClient.logout();
     setState((prev) => ({
       ...prev,
       loggedInEmployeeId: null,
@@ -606,6 +746,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       id,
       state.citizen.mobile
     );
+    if (isLiveApiEnabled() && getTokens()) {
+      void (async () => {
+        try {
+          const uploadedPhoto = input.beforePhoto
+            ? await apiClient.uploadDataUrlToPostgres(
+                input.beforePhoto,
+                'complaints',
+                `${id}-before.jpg`
+              )
+            : undefined;
+          const res = await apiClient.createComplaint({
+            category: input.category,
+            ward: input.ward,
+            landmark: input.landmark.trim(),
+            lat: input.lat ?? 24.2636,
+            lng: input.lng ?? 80.7586,
+            description: input.description?.trim() || undefined,
+            beforePhoto: uploadedPhoto,
+          });
+          if (res.complaint) {
+            setState((prev) => ({
+              ...prev,
+              complaints: prev.complaints.map((c) => (c.id === id ? res.complaint : c)),
+            }));
+          }
+        } catch (err) {
+          showToast(
+            state.language === 'hi' ? 'सर्वर पर शिकायत सिंक विफल' : 'Server Sync Failed',
+            err instanceof Error ? err.message : undefined,
+            'Info'
+          );
+        }
+      })();
+    }
     return newComplaint;
   };
 
@@ -673,6 +847,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       complaintId,
       targetComplaint.mobile
     );
+    if (isLiveApiEnabled() && getTokens()) {
+      void apiClient.assignComplaint(complaintId, staffId, note).catch((err) => {
+        showToast(
+          state.language === 'hi' ? 'असाइनमेंट सिंक त्रुटि' : 'Assignment Sync Error',
+          err instanceof Error ? err.message : undefined,
+          'Info'
+        );
+      });
+    }
   };
 
   const addOfficerDirective = (complaintId: string, note: string, byLabel: string) => {
@@ -697,6 +880,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }),
     }));
     showToast(TRANSLATIONS[state.language].directiveSavedToast, complaintId, 'Info');
+    if (isLiveApiEnabled() && getTokens()) {
+      void apiClient.addOfficerDirective(complaintId, note.trim()).catch(() => {});
+    }
   };
 
   const startComplaintWork = (complaintId: string, staffName: string) => {
@@ -730,6 +916,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       complaintId,
       targetComplaint?.mobile
     );
+    if (isLiveApiEnabled() && getTokens()) {
+      void apiClient.startComplaintWork(complaintId).catch(() => {});
+    }
   };
 
   const resolveComplaint = (
@@ -769,6 +958,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       complaintId,
       targetComplaint?.mobile
     );
+    if (isLiveApiEnabled() && getTokens()) {
+      void (async () => {
+        try {
+          const uploadedAfter = await apiClient.uploadDataUrlToPostgres(
+            afterPhoto,
+            'complaints',
+            `${complaintId}-after.jpg`
+          );
+          await apiClient.resolveComplaint(complaintId, uploadedAfter, remark.trim());
+          setState((prev) => ({
+            ...prev,
+            complaints: prev.complaints.map((c) =>
+              c.id === complaintId ? { ...c, afterPhoto: uploadedAfter } : c
+            ),
+          }));
+        } catch (err) {
+          showToast(
+            state.language === 'hi' ? 'निराकरण फोटो अपलोड विफल' : 'Resolution Upload Failed',
+            err instanceof Error ? err.message : undefined,
+            'Info'
+          );
+        }
+      })();
+    }
   };
 
   const rateComplaint = (complaintId: string, rating: number, comment?: string) => {
@@ -805,6 +1018,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       complaintId,
       state.citizen.mobile
     );
+    if (isLiveApiEnabled() && getTokens()) {
+      void apiClient.rateComplaint(complaintId, rating, comment?.trim()).catch(() => {});
+    }
   };
 
   const reopenComplaint = (complaintId: string, reason: string) => {
@@ -838,6 +1054,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       complaintId,
       state.citizen.mobile
     );
+    if (isLiveApiEnabled() && getTokens()) {
+      void apiClient.reopenComplaint(complaintId, reason.trim()).catch(() => {});
+    }
   };
 
   const bookWaterTanker: AppContextValue['bookWaterTanker'] = (booking) => {
@@ -874,6 +1093,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       `बुकिंग संदर्भ: ${id}`,
       'Info'
     );
+    if (isLiveApiEnabled() && getTokens()) {
+      void apiClient
+        .createTankerBooking({
+          ward: booking.ward,
+          address: booking.deliveryAddress,
+          lat: booking.lat,
+          lng: booking.lng,
+          capacityLiters: booking.capacityLiters,
+          purpose: booking.purpose,
+          preferredDate: booking.deliveryDate,
+          preferredSlot: booking.deliverySlot,
+          notes: booking.remarks,
+        })
+        .then((res) => {
+          if (res.booking) {
+            setState((prev) => ({
+              ...prev,
+              waterTankerBookings: prev.waterTankerBookings.map((b) =>
+                b.id === id ? res.booking : b
+              ),
+            }));
+          }
+        })
+        .catch(() => {});
+    }
     return newBooking;
   };
 
@@ -910,6 +1154,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       `बुकिंग संदर्भ: ${id}`,
       'Info'
     );
+    if (isLiveApiEnabled() && getTokens()) {
+      void apiClient
+        .createJcbBooking({
+          ward: booking.ward,
+          address: booking.worksiteAddress,
+          lat: booking.lat,
+          lng: booking.lng,
+          workType: booking.workType,
+          durationHours: booking.durationHours,
+          preferredDate: booking.bookingDate,
+          shift: booking.shift,
+          machineryType: booking.machineryType,
+          description: booking.remarks,
+        })
+        .then((res) => {
+          if (res.booking) {
+            setState((prev) => ({
+              ...prev,
+              jcbBookings: prev.jcbBookings.map((b) => (b.id === id ? res.booking : b)),
+            }));
+          }
+        })
+        .catch(() => {});
+    }
     return newBooking;
   };
 
@@ -949,7 +1217,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       `भुगतान रसीद ${receiptNo}`,
       `Payment Receipt ${receiptNo}`,
       `₹${amount} का ${taxType === 'property' ? 'संपत्ति कर' : 'जल कर'} भुगतान (${method}) सफल।`,
-      `₹${amount} ${taxType} tax payment via ${method} completed (Simulated).`,
+      `₹${amount} ${taxType} tax payment via ${method} completed.`,
       'SMS'
     );
     return payment;
@@ -976,9 +1244,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // --- Admin Management & Real-Time Feed Updaters ---
   const addEmployee: AppContextValue['addEmployee'] = (emp) => {
+    const tempId = `emp-${Date.now()}`;
     const newEmp: Employee = {
       ...emp,
-      id: `emp-${Date.now()}`,
+      id: tempId,
     };
     setState((prev) => ({
       ...prev,
@@ -989,6 +1258,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       `${emp.empCode} · ${state.language === 'hi' ? emp.nameHi : emp.nameEn}`,
       'Info'
     );
+    if (isLiveApiEnabled() && getTokens()) {
+      void apiClient
+        .addEmployee(emp)
+        .then((res) => {
+          if (res.employee) {
+            setState((prev) => ({
+              ...prev,
+              employees: prev.employees.map((e) => (e.id === tempId ? res.employee : e)),
+            }));
+          }
+        })
+        .catch(() => {});
+    }
   };
 
   const updateEmployee: AppContextValue['updateEmployee'] = (id, patch) => {
@@ -1001,6 +1283,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       undefined,
       'Info'
     );
+    if (isLiveApiEnabled() && getTokens()) {
+      void apiClient.updateEmployee(id, patch).catch(() => {});
+    }
   };
 
   const deleteEmployee = (id: string) => {
@@ -1013,12 +1298,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       undefined,
       'Info'
     );
+    if (isLiveApiEnabled() && getTokens()) {
+      void apiClient.deleteEmployee(id).catch(() => {});
+    }
   };
 
   const addNotice: AppContextValue['addNotice'] = (notice, broadcastPush = true) => {
+    const tempId = `nt-${Date.now()}`;
     const newNotice: Notice = {
       ...notice,
-      id: `nt-${Date.now()}`,
+      id: tempId,
     };
     setState((prev) => ({
       ...prev,
@@ -1039,6 +1328,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         'Info'
       );
     }
+    if (isLiveApiEnabled() && getTokens()) {
+      void apiClient
+        .addNotice(notice)
+        .then((res) => {
+          if (res.id) {
+            setState((prev) => ({
+              ...prev,
+              notices: prev.notices.map((n) => (n.id === tempId ? { ...n, id: res.id } : n)),
+            }));
+          }
+        })
+        .catch(() => {});
+    }
   };
 
   const updateNotice: AppContextValue['updateNotice'] = (id, patch) => {
@@ -1047,6 +1349,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       notices: prev.notices.map((n) => (n.id === id ? { ...n, ...patch } : n)),
     }));
     showToast(TRANSLATIONS[state.language].liveFeedUpdatedToast, undefined, 'Info');
+    if (isLiveApiEnabled() && getTokens()) {
+      void apiClient.updateNotice(id, patch).catch(() => {});
+    }
   };
 
   const deleteNotice = (id: string) => {
@@ -1059,6 +1364,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       undefined,
       'Info'
     );
+    if (isLiveApiEnabled() && getTokens()) {
+      void apiClient.deleteNotice(id).catch(() => {});
+    }
   };
 
   const updateTempleFeed: AppContextValue['updateTempleFeed'] = (patch) => {
@@ -1071,6 +1379,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       },
     }));
     showToast(TRANSLATIONS[state.language].liveFeedUpdatedToast, undefined, 'Info');
+    if (isLiveApiEnabled() && getTokens()) {
+      void apiClient.updateTempleFeed(patch).catch(() => {});
+    }
   };
 
   const updateGarbageRoute: AppContextValue['updateGarbageRoute'] = (id, patch) => {
@@ -1124,6 +1435,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...prev,
       notifications: prev.notifications.map((n) => ({ ...n, read: true })),
     }));
+    if (isLiveApiEnabled() && getTokens()) {
+      void apiClient.markAllNotificationsRead().catch(() => {});
+    }
   };
 
   const markNotificationRead = (id: string) => {
@@ -1145,6 +1459,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       state.language === 'hi' ? 'नगरपालिका कार्य सफलतापूर्वक दर्ज हुआ' : 'Municipal work recorded successfully',
       'Info'
     );
+    if (isLiveApiEnabled() && getTokens()) {
+      void (async () => {
+        try {
+          const [photo, photoBefore, photoAfter] = await Promise.all([
+            item.photo?.startsWith('data:')
+              ? apiClient.uploadDataUrlToPostgres(item.photo, 'works', `${newId}-main.jpg`)
+              : Promise.resolve(item.photo),
+            item.photoBefore?.startsWith('data:')
+              ? apiClient.uploadDataUrlToPostgres(item.photoBefore, 'works', `${newId}-before.jpg`)
+              : Promise.resolve(item.photoBefore),
+            item.photoAfter?.startsWith('data:')
+              ? apiClient.uploadDataUrlToPostgres(item.photoAfter, 'works', `${newId}-after.jpg`)
+              : Promise.resolve(item.photoAfter),
+          ]);
+          const payload = { ...item, photo, photoBefore, photoAfter };
+          const res = await apiClient.addWork(payload);
+          if (res.id) {
+            setState((prev) => ({
+              ...prev,
+              achievements: prev.achievements.map((a) =>
+                a.id === newId ? { id: res.id, ...payload } : a
+              ),
+            }));
+          }
+        } catch {
+          showToast(
+            state.language === 'hi' ? 'कार्य सिंक करने में त्रुटि' : 'Work Sync Failed',
+            undefined,
+            'Info'
+          );
+        }
+      })();
+    }
   };
 
   const updateAchievement: AppContextValue['updateAchievement'] = (id, patch) => {
@@ -1157,6 +1504,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       state.language === 'hi' ? 'नगरपालिका कार्य विवरण अद्यतित किया गया' : 'Municipal work updated successfully',
       'Info'
     );
+    if (isLiveApiEnabled() && getTokens()) {
+      void (async () => {
+        try {
+          const [photo, photoBefore, photoAfter] = await Promise.all([
+            patch.photo?.startsWith('data:')
+              ? apiClient.uploadDataUrlToPostgres(patch.photo, 'works', `${id}-main.jpg`)
+              : Promise.resolve(patch.photo),
+            patch.photoBefore?.startsWith('data:')
+              ? apiClient.uploadDataUrlToPostgres(patch.photoBefore, 'works', `${id}-before.jpg`)
+              : Promise.resolve(patch.photoBefore),
+            patch.photoAfter?.startsWith('data:')
+              ? apiClient.uploadDataUrlToPostgres(patch.photoAfter, 'works', `${id}-after.jpg`)
+              : Promise.resolve(patch.photoAfter),
+          ]);
+          const nextPatch = {
+            ...patch,
+            ...(photo !== undefined ? { photo } : {}),
+            ...(photoBefore !== undefined ? { photoBefore } : {}),
+            ...(photoAfter !== undefined ? { photoAfter } : {}),
+          };
+          await apiClient.updateWork(id, nextPatch);
+          setState((prev) => ({
+            ...prev,
+            achievements: prev.achievements.map((a) => (a.id === id ? { ...a, ...nextPatch } : a)),
+          }));
+        } catch {
+          // Ignore silent background sync error
+        }
+      })();
+    }
   };
 
   const deleteAchievement: AppContextValue['deleteAchievement'] = (id) => {
@@ -1169,6 +1546,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       state.language === 'hi' ? 'रिकॉर्ड हटा दिया गया है' : 'Record removed successfully',
       'Info'
     );
+    if (isLiveApiEnabled() && getTokens()) {
+      void apiClient.deleteWork(id).catch(() => {});
+    }
   };
 
   const addNews: AppContextValue['addNews'] = (item) => {
@@ -1183,6 +1563,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       state.language === 'hi' ? 'नगर समाचार सफलतापूर्वक प्रकाशित हुआ' : 'News article published successfully',
       'Info'
     );
+    if (isLiveApiEnabled() && getTokens()) {
+      void (async () => {
+        try {
+          const photo = item.photo?.startsWith('data:')
+            ? await apiClient.uploadDataUrlToPostgres(item.photo, 'news', `${newId}.jpg`)
+            : item.photo;
+          const payload = { ...item, photo };
+          const res = await apiClient.addNews(payload);
+          if (res.id) {
+            setState((prev) => ({
+              ...prev,
+              news: prev.news.map((n) => (n.id === newId ? { id: res.id, ...payload } : n)),
+            }));
+          }
+        } catch {
+          showToast(
+            state.language === 'hi' ? 'समाचार सिंक विफल' : 'News Sync Failed',
+            undefined,
+            'Info'
+          );
+        }
+      })();
+    }
   };
 
   const updateNews: AppContextValue['updateNews'] = (id, patch) => {
@@ -1195,6 +1598,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       state.language === 'hi' ? 'समाचार विवरण अद्यतित किया गया' : 'News article updated successfully',
       'Info'
     );
+    if (isLiveApiEnabled() && getTokens()) {
+      void (async () => {
+        try {
+          const photo = patch.photo?.startsWith('data:')
+            ? await apiClient.uploadDataUrlToPostgres(patch.photo, 'news', `${id}.jpg`)
+            : patch.photo;
+          const nextPatch = {
+            ...patch,
+            ...(photo !== undefined ? { photo } : {}),
+          };
+          await apiClient.updateNews(id, nextPatch);
+          setState((prev) => ({
+            ...prev,
+            news: prev.news.map((n) => (n.id === id ? { ...n, ...nextPatch } : n)),
+          }));
+        } catch {
+          // Ignore silent sync error
+        }
+      })();
+    }
   };
 
   const deleteNews: AppContextValue['deleteNews'] = (id) => {
@@ -1207,6 +1630,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       state.language === 'hi' ? 'समाचार हटा दिया गया है' : 'News article removed successfully',
       'Info'
     );
+    if (isLiveApiEnabled() && getTokens()) {
+      void apiClient.deleteNews(id).catch(() => {});
+    }
   };
 
   const resetDemoData = () => {
@@ -1246,8 +1672,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       registerCitizen,
       completeOnboarding,
       signOutCitizen,
+      deleteCitizenAccount,
       updateCitizenWard,
       loginEmployee,
+      setAuthenticatedEmployee,
       logoutEmployee,
       createComplaint,
       assignComplaint,

@@ -28,7 +28,6 @@ import heritageGardenImg from '../../assets/images/maihar_heritage_garden_179516
 import { ICON_CIRCLE_THEMES, UI } from '../../theme/tokens';
 import { E_NAGARPALIKA_PORTAL_URL } from '../../constants';
 import { CAN_SWITCH_PORTAL } from '../../config/appFlavor';
-import { PWAInstallButton } from '../../components/PWAInstallButton';
 import { useApp } from '../../store/AppContext';
 import { PROBLEM_CATEGORIES } from '../../constants/problemCategories';
 
@@ -124,7 +123,7 @@ export const FrontPageView: React.FC<FrontPageViewProps> = ({
       icon: CreditCard,
       iconTint: ICON_CIRCLE_THEMES.indigo,
       onClick: () => {
-        window.location.href = E_NAGARPALIKA_PORTAL_URL;
+        window.open(E_NAGARPALIKA_PORTAL_URL, '_blank', 'noopener,noreferrer');
       },
     },
     {
@@ -219,9 +218,6 @@ export const FrontPageView: React.FC<FrontPageViewProps> = ({
               <span>{t.officerApp}</span>
             </button>
           )}
-          <div className="hidden md:flex items-center">
-            <PWAInstallButton compact />
-          </div>
           <button
             type="button"
             onClick={() => setLanguage(language === 'hi' ? 'en' : 'hi')}

@@ -1,22 +1,15 @@
 import React, { useState } from 'react';
 import {
-  BarChart3,
-  Building2,
-  ChevronDown,
-  ChevronUp,
-  ClipboardCheck,
-  Crown,
   KeyRound,
   LogIn,
   LogOut,
-  Settings,
   ShieldCheck,
   User,
-  Wrench,
 } from 'lucide-react';
 import { CATEGORIES } from '../../constants';
 import { CAN_SWITCH_PORTAL } from '../../config/appFlavor';
 import { TopBar } from '../../components/TopBar';
+import { apiClient, isLiveApiEnabled } from '../../services/apiClient';
 import { UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
 import { AdminPortalView } from './AdminPortalView';
@@ -28,64 +21,44 @@ export const OfficerApp: React.FC = () => {
   const {
     officerRole,
     loggedInEmployee,
-    employees,
-    complaints,
     loginEmployee,
+    setAuthenticatedEmployee,
     logoutEmployee,
     setAppMode,
     language,
     t,
   } = useApp();
 
-  const [identifier, setIdentifier] = useState('EMP-DO-WAT');
-  const [pin, setPin] = useState('1234');
+  const [identifier, setIdentifier] = useState('');
+  const [pin, setPin] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [showAllStaff, setShowAllStaff] = useState(false);
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = loginEmployee(identifier, pin);
-    if (!res.ok && res.error) {
-      setError(res.error);
-    } else {
-      setError('');
+    if (!identifier.trim() || !pin.trim()) {
+      setError(t.errInvalidEmpCredentials);
+      return;
+    }
+
+    setError('');
+    setIsSubmitting(true);
+    try {
+      if (isLiveApiEnabled()) {
+        const emp = await apiClient.loginOfficer(identifier.trim(), pin.trim());
+        setAuthenticatedEmployee(emp);
+      } else {
+        const res = loginEmployee(identifier, pin);
+        if (!res.ok && res.error) {
+          setError(res.error);
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t.errInvalidEmpCredentials);
+    } finally {
+      setIsSubmitting(false);
     }
   };
-
-  const handleQuickLogin = (empCode: string) => {
-    setIdentifier(empCode);
-    setPin('1234');
-    setError('');
-    loginEmployee(empCode, '1234');
-  };
-
-  const activeDeptOfficers = employees.filter((e) => e.role === 'dept_officer' && e.active);
-  const activeFieldStaff = employees.filter((e) => e.role === 'field_staff' && e.active);
-  const visibleFieldStaff = showAllStaff ? activeFieldStaff : activeFieldStaff.slice(0, 6);
-
-  const leadershipAccounts = [
-    {
-      role: 'cmo' as const,
-      title: t.roleCmo,
-      subtitle: t.roleCmoSub,
-      empCode: employees.find((e) => e.role === 'cmo' && e.active)?.empCode || 'EMP-CMO-01',
-      icon: BarChart3,
-    },
-    {
-      role: 'mayor' as const,
-      title: t.roleMayor,
-      subtitle: t.roleMayorSub,
-      empCode: employees.find((e) => e.role === 'mayor' && e.active)?.empCode || 'EMP-MYR-01',
-      icon: Crown,
-    },
-    {
-      role: 'admin' as const,
-      title: t.roleAdmin,
-      subtitle: t.roleAdminSub,
-      empCode: employees.find((e) => e.role === 'admin' && e.active)?.empCode || 'EMP-ADM-01',
-      icon: Settings,
-    },
-  ];
 
   const loggedInDeptCat =
     loggedInEmployee && loggedInEmployee.department !== 'all'
@@ -139,7 +112,7 @@ export const OfficerApp: React.FC = () => {
           </div>
           <div className="flex items-center gap-1 shrink-0">
             {loggedInDeptCat && (
-              <span className="px-2 py-0.5 rounded-full bg-[var(--mnp-surface-muted)] text-[var(--mnp-text-secondary)] text-[10px] font-bold truncate max-w-[120px]">
+              <span className="px-2 py-0.5 rounded-full bg-[var(--mnp-surface-muted)] text-[var(--mnp-text-secondary)] text-[10px] font-bold truncate max-w-[160px]">
                 {language === 'hi' ? loggedInDeptCat.labelHi : loggedInDeptCat.labelEn}
               </span>
             )}
@@ -150,12 +123,11 @@ export const OfficerApp: React.FC = () => {
         </div>
       )}
 
-      <main className="flex-1 overflow-y-auto phone-scroll bg-[var(--mnp-bg)]">
+      <main className="flex-1 overflow-y-auto phone-scroll bg-[var(--mnp-bg)] flex flex-col">
         {!isAuthenticated ? (
-          <div className="p-4 lg:p-8 max-w-6xl mx-auto w-full">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Clean Airy Employee Login Card */}
-            <form onSubmit={handleLoginSubmit} className={`${UI.card} p-5 space-y-4 lg:col-span-5 lg:sticky lg:top-4`}>
+          <div className="p-4 lg:p-8 max-w-md mx-auto w-full my-auto space-y-4">
+            {/* Employee & Officer Sign-In Card */}
+            <form onSubmit={handleLoginSubmit} className={`${UI.card} p-5 lg:p-6 space-y-4`}>
               <div className="text-center space-y-2">
                 <div className="w-14 h-14 mx-auto rounded-full bg-[var(--mnp-primary-soft)] text-[var(--mnp-primary)] flex items-center justify-center">
                   <ShieldCheck className="w-7 h-7" />
@@ -174,6 +146,7 @@ export const OfficerApp: React.FC = () => {
                   <input
                     id="emp-id-input"
                     type="text"
+                    autoComplete="username"
                     value={identifier}
                     onChange={(e) => {
                       setIdentifier(e.target.value);
@@ -190,16 +163,15 @@ export const OfficerApp: React.FC = () => {
                   <input
                     id="emp-pin-input"
                     type="password"
-                    inputMode="numeric"
-                    maxLength={4}
+                    autoComplete="current-password"
                     value={pin}
                     onChange={(e) => {
-                      setPin(e.target.value.replace(/\D/g, ''));
+                      setPin(e.target.value);
                       setError('');
                     }}
                     placeholder={t.empPinPlaceholder}
                     aria-label={t.empPinLabel}
-                    className={`${UI.input} pl-10 tracking-[0.3em] tabular-nums shadow-xs`}
+                    className={`${UI.input} pl-10 shadow-xs`}
                   />
                 </div>
               </div>
@@ -212,175 +184,22 @@ export const OfficerApp: React.FC = () => {
 
               <button
                 type="submit"
-                className={`${UI.btnPrimary} w-full flex items-center justify-center gap-2`}
+                disabled={isSubmitting}
+                className={`${UI.btnPrimary} w-full flex items-center justify-center gap-2 disabled:opacity-60`}
               >
                 <LogIn className="w-4 h-4" />
                 <span>{t.empLoginBtn}</span>
               </button>
             </form>
 
-            {/* Quick Demo Login Grouped by Access Scope */}
-            <div className="space-y-4 lg:col-span-7">
-              <div className="px-1">
-                <h3 className={UI.sectionTitle}>{t.empQuickFillTitle}</h3>
-                <p className={UI.mutedText}>{t.empDemoHint}</p>
-              </div>
-
-              {/* Group 1: Department Officers (Each sees only their department) */}
-              <section className="space-y-2">
-                <p className="px-1 text-[11px] font-bold uppercase tracking-wide text-[var(--mnp-text-muted)] flex items-center gap-1.5">
-                  <Building2 className="w-3.5 h-3.5 text-[var(--mnp-primary)]" />
-                  <span>{t.deptOfficersGroupLabel}</span>
-                </p>
-                <div className="grid grid-cols-1 gap-2">
-                  {activeDeptOfficers.map((emp) => {
-                    const cat = CATEGORIES.find((c) => c.id === emp.department);
-                    const deptCount = complaints.filter((c) => c.category === emp.department).length;
-                    return (
-                      <button
-                        key={emp.id}
-                        type="button"
-                        onClick={() => handleQuickLogin(emp.empCode)}
-                        className={`${UI.cardInteractive} w-full px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left`}
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="w-9 h-9 rounded-[10px] bg-[var(--mnp-primary-soft)] text-[var(--mnp-primary)] flex items-center justify-center shrink-0">
-                            <ClipboardCheck className="w-4 h-4" />
-                          </span>
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold text-[var(--mnp-text)] truncate">
-                              {cat ? (language === 'hi' ? cat.deptHi : cat.deptEn) : t.roleDeptOfficer}
-                            </div>
-                            <p className="text-[11px] text-[var(--mnp-text-muted)] truncate">
-                              {language === 'hi' ? emp.nameHi : emp.nameEn} · {deptCount}{' '}
-                              {language === 'hi' ? 'शिकायतें' : 'requests'}
-                            </p>
-                          </div>
-                        </div>
-                        <span className="px-2 py-0.5 rounded-full bg-[var(--mnp-primary-soft)] text-[10px] font-bold text-[var(--mnp-primary)] tabular-nums shrink-0">
-                          {emp.empCode}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-
-              {/* Group 2: Department Field Staff (Each sees only assigned tasks) */}
-              <section className="space-y-2">
-                <p className="px-1 text-[11px] font-bold uppercase tracking-wide text-[var(--mnp-text-muted)] flex items-center gap-1.5">
-                  <Wrench className="w-3.5 h-3.5 text-[var(--mnp-primary)]" />
-                  <span>{t.fieldStaffGroupLabel}</span>
-                </p>
-                <div className="grid grid-cols-1 gap-2">
-                  {visibleFieldStaff.map((emp) => {
-                    const cat = CATEGORIES.find((c) => c.id === emp.department);
-                    const assignedCount = complaints.filter(
-                      (c) => c.assignedTo === emp.id && c.status !== 'Closed'
-                    ).length;
-                    return (
-                      <button
-                        key={emp.id}
-                        type="button"
-                        onClick={() => handleQuickLogin(emp.empCode)}
-                        className={`${UI.cardInteractive} w-full px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left`}
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="w-9 h-9 rounded-[10px] bg-[var(--mnp-accent-soft)] text-[var(--mnp-accent)] flex items-center justify-center shrink-0">
-                            <Wrench className="w-4 h-4" />
-                          </span>
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold text-[var(--mnp-text)] truncate">
-                              {language === 'hi' ? emp.nameHi : emp.nameEn}
-                            </div>
-                            <p className="text-[11px] text-[var(--mnp-text-muted)] truncate">
-                              {cat ? (language === 'hi' ? cat.labelHi : cat.labelEn) : emp.department}{' '}
-                              · {assignedCount} {language === 'hi' ? 'सौंपे गए' : 'assigned'}
-                            </p>
-                          </div>
-                        </div>
-                        <span className="px-2 py-0.5 rounded-full bg-[var(--mnp-accent-soft)] text-[10px] font-bold text-[var(--mnp-accent)] tabular-nums shrink-0">
-                          {emp.empCode}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-                {activeFieldStaff.length > 6 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAllStaff((v) => !v)}
-                    className="w-full min-h-[40px] rounded-[10px] border border-[var(--mnp-border)] bg-[var(--mnp-surface)] text-xs font-bold text-[var(--mnp-primary)] flex items-center justify-center gap-1"
-                  >
-                    {showAllStaff ? (
-                      <>
-                        <ChevronUp className="w-4 h-4" />
-                        <span>{language === 'hi' ? 'कम दिखाएं' : 'Show fewer'}</span>
-                      </>
-                    ) : (
-                      <>
-                        <ChevronDown className="w-4 h-4" />
-                        <span>
-                          {language === 'hi'
-                            ? `सभी ${activeFieldStaff.length} फील्ड स्टाफ देखें`
-                            : `Show all ${activeFieldStaff.length} field staff`}
-                        </span>
-                      </>
-                    )}
-                  </button>
-                )}
-              </section>
-
-              {/* Group 3: Leadership & Admin (All Departments) */}
-              <section className="space-y-2">
-                <p className="px-1 text-[11px] font-bold uppercase tracking-wide text-[var(--mnp-text-muted)] flex items-center gap-1.5">
-                  <Crown className="w-3.5 h-3.5 text-[var(--mnp-primary)]" />
-                  <span>{t.leadershipGroupLabel}</span>
-                </p>
-                <div className="space-y-2">
-                  {leadershipAccounts.map((acct) => {
-                    const Icon = acct.icon;
-                    return (
-                      <button
-                        key={acct.role}
-                        type="button"
-                        onClick={() => handleQuickLogin(acct.empCode)}
-                        className={`${UI.cardInteractive} w-full px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left`}
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="w-9 h-9 rounded-[10px] bg-[var(--mnp-primary-soft)] text-[var(--mnp-primary)] flex items-center justify-center shrink-0">
-                            <Icon className="w-4 h-4" />
-                          </span>
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold text-[var(--mnp-text)]">
-                              {acct.title}
-                            </div>
-                            <p className="text-[11px] text-[var(--mnp-text-muted)] truncate">
-                              {acct.subtitle}
-                            </p>
-                          </div>
-                        </div>
-                        <span className="px-2 py-0.5 rounded-full bg-[var(--mnp-primary-soft)] text-[10px] font-bold text-[var(--mnp-primary)] tabular-nums shrink-0">
-                          {acct.empCode}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-            </div>
-            </div>
-
             {CAN_SWITCH_PORTAL && (
-              <div className="mt-5 max-w-md mx-auto">
-                <button
-                  type="button"
-                  onClick={() => setAppMode('citizen')}
-                  className={`${UI.btnOutline} w-full text-xs`}
-                >
-                  {t.switchToCitizenLogin}
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setAppMode('citizen')}
+                className={`${UI.btnOutline} w-full text-xs`}
+              >
+                {t.switchToCitizenLogin}
+              </button>
             )}
           </div>
         ) : officerRole === 'field_staff' ? (

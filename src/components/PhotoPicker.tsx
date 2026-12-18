@@ -10,7 +10,6 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { SAMPLE_APP_SCREENSHOTS, SAMPLE_PHOTOS } from '../constants';
 import { ICON_CIRCLE_THEMES, UI } from '../theme/tokens';
 import { useApp } from '../store/AppContext';
 import { resizeImageFile } from '../utils/format';
@@ -20,7 +19,6 @@ interface PhotoPickerProps {
   onChange: (photoUrl?: string) => void;
   mode: 'before' | 'after' | 'app';
   error?: string;
-  customSamples?: { src: string; label: string }[];
   cameraOnly?: boolean;
 }
 
@@ -29,7 +27,6 @@ export const PhotoPicker: React.FC<PhotoPickerProps> = ({
   onChange,
   mode,
   error,
-  customSamples,
   cameraOnly = false,
 }) => {
   const { t, language } = useApp();
@@ -149,41 +146,6 @@ export const PhotoPicker: React.FC<PhotoPickerProps> = ({
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
-
-  const sampleOptions =
-    customSamples ||
-    (mode === 'app'
-      ? [
-        {
-          src: SAMPLE_APP_SCREENSHOTS.errorDialog,
-          label:
-            language === 'hi'
-              ? 'ऐप नेटवर्क त्रुटि (नमूना)'
-              : 'Network Error (Sample)',
-        },
-        {
-          src: SAMPLE_APP_SCREENSHOTS.mapGlitch,
-          label:
-            language === 'hi'
-              ? 'मैप/GPS लोडिंग त्रुटि (नमूना)'
-              : 'Map/GPS Glitch (Sample)',
-        },
-      ]
-      : mode === 'before'
-        ? [
-          { src: SAMPLE_PHOTOS.pothole, label: t.samplePotholeLabel },
-          { src: SAMPLE_PHOTOS.garbage, label: t.sampleGarbageLabel },
-        ]
-        : [
-          {
-            src: SAMPLE_PHOTOS.repairedRoad,
-            label: language === 'hi' ? 'मरम्मत की गई सड़क (नमूना)' : 'Repaired road (Sample)',
-          },
-          {
-            src: SAMPLE_PHOTOS.cleanStreet,
-            label: language === 'hi' ? 'साफ़ की गई सड़क (नमूना)' : 'Cleaned street (Sample)',
-          },
-        ]);
 
   // If live camera is actively open
   if (isCameraOpen) {
@@ -440,45 +402,6 @@ export const PhotoPicker: React.FC<PhotoPickerProps> = ({
               </button>
             </div>
           )}
-        </div>
-      )}
-
-      {/* Sample photo grid: ONLY shown when cameraOnly is FALSE (e.g. app issues or standard mode) */}
-      {!cameraOnly && (
-        <div>
-          <p className="text-xs font-semibold text-[var(--mnp-text-muted)] mb-2">
-            {mode === 'app'
-              ? language === 'hi'
-                ? 'अथवा नमूना स्क्रीनशॉट चुनें (वैकल्पिक):'
-                : 'Or select a sample screenshot (Optional):'
-              : t.useSamplePhoto}
-          </p>
-          <div className="grid grid-cols-2 gap-2">
-            {sampleOptions.map((opt) => {
-              const active = value === opt.src;
-              return (
-                <button
-                  key={opt.src}
-                  type="button"
-                  onClick={() => onChange(opt.src)}
-                  className={`min-h-[52px] p-1.5 rounded-[10px] border text-left flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--mnp-primary)] ${active
-                      ? 'border-[var(--mnp-primary)] bg-[var(--mnp-primary-soft)] ring-1 ring-[var(--mnp-primary)]'
-                      : 'border-[var(--mnp-border)] bg-[var(--mnp-surface)] hover:border-[var(--mnp-primary)]'
-                    }`}
-                >
-                  <img
-                    src={opt.src}
-                    alt={opt.label}
-                    referrerPolicy="no-referrer"
-                    className="w-10 h-10 rounded-[8px] object-cover shrink-0 bg-[var(--mnp-surface-muted)]"
-                  />
-                  <span className="text-xs font-semibold text-[var(--mnp-text)] leading-tight line-clamp-2">
-                    {opt.label}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
         </div>
       )}
 

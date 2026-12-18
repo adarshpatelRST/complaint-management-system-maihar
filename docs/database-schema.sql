@@ -89,8 +89,8 @@ CREATE TABLE complaints (
   lat DOUBLE PRECISION NOT NULL,
   lng DOUBLE PRECISION NOT NULL,
   description TEXT,
-  before_photo_url TEXT, -- S3 object key / CloudFront URL
-  after_photo_url TEXT,  -- S3 object key / CloudFront URL
+  before_photo_url TEXT, -- Stored in PostgreSQL media_files (/v1/media/:id)
+  after_photo_url TEXT,  -- Stored in PostgreSQL media_files (/v1/media/:id)
   status TEXT NOT NULL CHECK (status IN ('Registered', 'Assigned', 'In progress', 'Resolved', 'Closed', 'Reopened')),
   assigned_to UUID REFERENCES employees(id),
   rating SMALLINT CHECK (rating BETWEEN 1 AND 5),
@@ -244,7 +244,23 @@ CREATE TABLE temple_live_feed (
 );
 
 -- -----------------------------------------------------------------------------
--- 7. NOTIFICATIONS & PUSH DEVICE TOKENS (FCM / APNs)
+-- 7. POSTGRESQL BINARY MEDIA & FILE STORAGE (NO S3 REQUIRED)
+-- -----------------------------------------------------------------------------
+CREATE TABLE media_files (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  folder TEXT NOT NULL CHECK (folder IN ('complaints', 'works', 'news', 'general')),
+  mime_type TEXT NOT NULL,
+  file_name TEXT,
+  size_bytes INTEGER NOT NULL,
+  data BYTEA NOT NULL,
+  uploaded_by_type TEXT CHECK (uploaded_by_type IN ('citizen', 'employee')),
+  uploaded_by_id UUID,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_media_files_folder_created ON media_files (folder, created_at DESC);
+
+-- -----------------------------------------------------------------------------
+-- 8. NOTIFICATIONS & PUSH DEVICE TOKENS (FCM / APNs)
 -- -----------------------------------------------------------------------------
 CREATE TABLE device_push_tokens (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

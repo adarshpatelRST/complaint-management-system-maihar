@@ -31,7 +31,12 @@ officerRoutes.get('/complaints', async (req, res) => {
             c.category_id AS category, c.landmark, c.lat, c.lng, c.description,
             c.before_photo_url AS "beforePhoto", c.after_photo_url AS "afterPhoto",
             c.created_at AS "createdAt", c.status, c.assigned_to AS "assignedTo",
-            c.rating, c.feedback_comment AS "feedbackComment", c.reopen_count AS "reopenCount"
+            c.rating, c.feedback_comment AS "feedbackComment", c.reopen_count AS "reopenCount",
+            COALESCE(
+              (SELECT json_agg(json_build_object('time', h.created_at, 'status', h.status, 'note', h.note, 'by', h.actor_name) ORDER BY h.created_at ASC)
+               FROM complaint_history h WHERE h.complaint_id = c.id),
+              '[]'::json
+            ) AS history
      FROM complaints c
      ${whereClause}
      ORDER BY c.created_at DESC`,
@@ -69,6 +74,27 @@ officerRoutes.post(
         req.auth!.name || req.auth!.empCode || 'Officer',
         req.auth!.sub,
       ]
+    );
+    res.json({ ok: true });
+  }
+);
+
+// CMO / Mayor / Dept Officer directive note
+officerRoutes.post(
+  '/complaints/:id/directive',
+  requireEmployeeRoles('dept_officer', 'cmo', 'mayor', 'admin'),
+  async (req, res) => {
+    const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+    if (!note) {
+      res.status(400).json({ error: 'Directive note is required' });
+      return;
+    }
+    const existing = await query<{ status: string }>(`SELECT status FROM complaints WHERE id = $1`, [req.params.id]);
+    const status = existing.rows[0]?.status || 'Assigned';
+    await query(
+      `INSERT INTO complaint_history (complaint_id, status, note, actor_name, actor_employee_id)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [req.params.id, status, note, req.auth!.name || req.auth!.empCode || 'Officer', req.auth!.sub]
     );
     res.json({ ok: true });
   }
@@ -152,6 +178,34 @@ officerRoutes.post('/admin/employees', requireEmployeeRoles('admin'), async (req
   res.status(201).json({ employee: inserted.rows[0] });
 });
 
+officerRoutes.patch('/admin/employees/:id', requireEmployeeRoles('admin'), async (req, res) => {
+  const b = req.body || {};
+  const passwordHash = typeof b.password === 'string' && b.password.length >= 4
+    ? await bcrypt.hash(b.password, 10)
+    : null;
+
+  const updated = await query(
+    `UPDATE employees
+     SET name_hi = COALESCE($1, name_hi),
+         name_en = COALESCE($2, name_en),
+         mobile = COALESCE($3, mobile),
+         role = COALESCE($4, role),
+         department_id = COALESCE($5, department_id),
+         active = COALESCE($6, active),
+         password_hash = COALESCE($7, password_hash),
+         updated_at = NOW()
+     WHERE id = $8
+     RETURNING id, emp_code AS "empCode", name_hi AS "nameHi", name_en AS "nameEn", mobile, role, department_id AS department, active`,
+    [b.nameHi || null, b.nameEn || null, b.mobile || null, b.role || null, b.department || null, typeof b.active === 'boolean' ? b.active : null, passwordHash, req.params.id]
+  );
+  res.json({ employee: updated.rows[0] || null });
+});
+
+officerRoutes.delete('/admin/employees/:id', requireEmployeeRoles('admin'), async (req, res) => {
+  await query(`DELETE FROM employees WHERE id = $1`, [req.params.id]);
+  res.json({ ok: true });
+});
+
 // Admin: Manage Municipal Works ("नगरपालिका द्वारा किये गए कार्य")
 officerRoutes.post('/admin/works', requireEmployeeRoles('admin'), async (req, res) => {
   const b = req.body;
@@ -174,6 +228,40 @@ officerRoutes.post('/admin/works', requireEmployeeRoles('admin'), async (req, re
     ]
   );
   res.status(201).json({ id: inserted.rows[0].id });
+});
+
+officerRoutes.patch('/admin/works/:id', requireEmployeeRoles('admin'), async (req, res) => {
+  const b = req.body || {};
+  await query(
+    `UPDATE municipal_works
+     SET title_hi = COALESCE($1, title_hi),
+         title_en = COALESCE($2, title_en),
+         category = COALESCE($3, category),
+         category_label_hi = COALESCE($4, category_label_hi),
+         category_label_en = COALESCE($5, category_label_en),
+         description_hi = COALESCE($6, description_hi),
+         description_en = COALESCE($7, description_en),
+         completion_date = COALESCE($8, completion_date),
+         ward_id = COALESCE($9, ward_id),
+         budget = COALESCE($10, budget),
+         photo_before_url = COALESCE($11, photo_before_url),
+         photo_after_url = COALESCE($12, photo_after_url),
+         photo_url = COALESCE($13, photo_url),
+         status_badge_hi = COALESCE($14, status_badge_hi),
+         status_badge_en = COALESCE($15, status_badge_en),
+         updated_at = NOW()
+     WHERE id = $16`,
+    [
+      b.titleHi || null, b.titleEn || null, b.category || null,
+      b.categoryLabelHi || null, b.categoryLabelEn || null,
+      b.descriptionHi || null, b.descriptionEn || null, b.completionDate || null,
+      b.ward ?? null, b.budget || null,
+      b.photoBefore || null, b.photoAfter || null, b.photo || null,
+      b.statusBadgeHi || null, b.statusBadgeEn || null,
+      req.params.id,
+    ]
+  );
+  res.json({ ok: true });
 });
 
 officerRoutes.delete('/admin/works/:id', requireEmployeeRoles('admin'), async (req, res) => {
@@ -202,7 +290,155 @@ officerRoutes.post('/admin/news', requireEmployeeRoles('admin'), async (req, res
   res.status(201).json({ id: inserted.rows[0].id });
 });
 
+officerRoutes.patch('/admin/news/:id', requireEmployeeRoles('admin'), async (req, res) => {
+  const b = req.body || {};
+  await query(
+    `UPDATE news_articles
+     SET title_hi = COALESCE($1, title_hi),
+         title_en = COALESCE($2, title_en),
+         category = COALESCE($3, category),
+         category_label_hi = COALESCE($4, category_label_hi),
+         category_label_en = COALESCE($5, category_label_en),
+         is_today = COALESCE($6, is_today),
+         is_breaking = COALESCE($7, is_breaking),
+         summary_hi = COALESCE($8, summary_hi),
+         summary_en = COALESCE($9, summary_en),
+         content_hi = COALESCE($10, content_hi),
+         content_en = COALESCE($11, content_en),
+         source_dept_hi = COALESCE($12, source_dept_hi),
+         source_dept_en = COALESCE($13, source_dept_en),
+         photo_url = COALESCE($14, photo_url),
+         updated_at = NOW()
+     WHERE id = $15`,
+    [
+      b.titleHi || null, b.titleEn || null, b.category || null,
+      b.categoryLabelHi || null, b.categoryLabelEn || null,
+      typeof b.isToday === 'boolean' ? b.isToday : null,
+      typeof b.isBreaking === 'boolean' ? b.isBreaking : null,
+      b.summaryHi || null, b.summaryEn || null,
+      b.contentHi || null, b.contentEn || null,
+      b.sourceDeptHi || null, b.sourceDeptEn || null,
+      b.photo || null, req.params.id,
+    ]
+  );
+  res.json({ ok: true });
+});
+
 officerRoutes.delete('/admin/news/:id', requireEmployeeRoles('admin'), async (req, res) => {
   await query(`DELETE FROM news_articles WHERE id = $1`, [req.params.id]);
+  res.json({ ok: true });
+});
+
+// Admin: Manage Official Notices
+officerRoutes.post('/admin/notices', requireEmployeeRoles('admin'), async (req, res) => {
+  const b = req.body || {};
+  const id = `NOT-${Date.now()}`;
+  await query(
+    `INSERT INTO notices (id, title_hi, title_en, body_hi, body_en, notice_date, department_hi, department_en, type)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+    [id, b.titleHi, b.titleEn, b.bodyHi, b.bodyEn, b.date || new Date().toISOString().slice(0, 10), b.departmentHi || '', b.departmentEn || '', b.type || 'general']
+  );
+  res.status(201).json({ id });
+});
+
+officerRoutes.patch('/admin/notices/:id', requireEmployeeRoles('admin'), async (req, res) => {
+  const b = req.body || {};
+  await query(
+    `UPDATE notices
+     SET title_hi = COALESCE($1, title_hi),
+         title_en = COALESCE($2, title_en),
+         body_hi = COALESCE($3, body_hi),
+         body_en = COALESCE($4, body_en),
+         department_hi = COALESCE($5, department_hi),
+         department_en = COALESCE($6, department_en),
+         type = COALESCE($7, type)
+     WHERE id = $8`,
+    [b.titleHi || null, b.titleEn || null, b.bodyHi || null, b.bodyEn || null, b.departmentHi || null, b.departmentEn || null, b.type || null, req.params.id]
+  );
+  res.json({ ok: true });
+});
+
+officerRoutes.delete('/admin/notices/:id', requireEmployeeRoles('admin'), async (req, res) => {
+  await query(`DELETE FROM notices WHERE id = $1`, [req.params.id]);
+  res.json({ ok: true });
+});
+
+// Admin: Update Temple Live Feed
+officerRoutes.patch('/admin/temple-feed', requireEmployeeRoles('admin'), async (req, res) => {
+  const b = req.body || {};
+  await query(
+    `UPDATE temple_live_feed
+     SET crowd_level = COALESCE($1, crowd_level),
+         wait_time_minutes = COALESCE($2, wait_time_minutes),
+         ropeway_status = COALESCE($3, ropeway_status),
+         ropeway_note_hi = COALESCE($4, ropeway_note_hi),
+         ropeway_note_en = COALESCE($5, ropeway_note_en),
+         stairs_note_hi = COALESCE($6, stairs_note_hi),
+         stairs_note_en = COALESCE($7, stairs_note_en),
+         updated_at = NOW()
+     WHERE id = 1`,
+    [
+      b.crowdLevel || null,
+      b.waitTimeMinutes ?? null,
+      b.ropewayStatus || null,
+      b.ropewayNoteHi || null,
+      b.ropewayNoteEn || null,
+      b.stairsNoteHi || null,
+      b.stairsNoteEn || null,
+    ]
+  );
+  res.json({ ok: true });
+});
+
+// Admin / Dept Officer: Water Tanker & JCB Booking Dispatch
+officerRoutes.get('/admin/bookings/tanker', requireEmployeeRoles('admin', 'dept_officer', 'cmo', 'mayor'), async (_req, res) => {
+  const rows = await query(
+    `SELECT id, citizen_mobile AS mobile, citizen_name AS name, ward_id AS ward, address, lat, lng,
+            capacity_liters AS "capacityLiters", purpose, preferred_date::text AS "preferredDate",
+            preferred_slot AS "preferredSlot", status, assigned_driver_name AS "assignedDriver",
+            vehicle_number AS "vehicleNumber", notes, created_at AS "bookedAt"
+     FROM water_tanker_bookings ORDER BY created_at DESC`
+  );
+  res.json({ bookings: rows.rows });
+});
+
+officerRoutes.patch('/admin/bookings/tanker/:id', requireEmployeeRoles('admin', 'dept_officer'), async (req, res) => {
+  const b = req.body || {};
+  await query(
+    `UPDATE water_tanker_bookings
+     SET status = COALESCE($1, status),
+         assigned_driver_name = COALESCE($2, assigned_driver_name),
+         vehicle_number = COALESCE($3, vehicle_number),
+         notes = COALESCE($4, notes),
+         updated_at = NOW()
+     WHERE id = $5`,
+    [b.status || null, b.assignedDriver || null, b.vehicleNumber || null, b.notes || null, req.params.id]
+  );
+  res.json({ ok: true });
+});
+
+officerRoutes.get('/admin/bookings/jcb', requireEmployeeRoles('admin', 'dept_officer', 'cmo', 'mayor'), async (_req, res) => {
+  const rows = await query(
+    `SELECT id, citizen_mobile AS mobile, citizen_name AS name, ward_id AS ward, address, lat, lng,
+            work_type AS "workType", duration_hours AS "durationHours", preferred_date::text AS "preferredDate",
+            description, status, assigned_operator_name AS "assignedOperator",
+            vehicle_number AS "vehicleNumber", notes, created_at AS "bookedAt"
+     FROM jcb_bookings ORDER BY created_at DESC`
+  );
+  res.json({ bookings: rows.rows });
+});
+
+officerRoutes.patch('/admin/bookings/jcb/:id', requireEmployeeRoles('admin', 'dept_officer'), async (req, res) => {
+  const b = req.body || {};
+  await query(
+    `UPDATE jcb_bookings
+     SET status = COALESCE($1, status),
+         assigned_operator_name = COALESCE($2, assigned_operator_name),
+         vehicle_number = COALESCE($3, vehicle_number),
+         notes = COALESCE($4, notes),
+         updated_at = NOW()
+     WHERE id = $5`,
+    [b.status || null, b.assignedOperator || null, b.vehicleNumber || null, b.notes || null, req.params.id]
+  );
   res.json({ ok: true });
 });

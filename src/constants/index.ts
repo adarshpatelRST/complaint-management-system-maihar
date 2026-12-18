@@ -39,9 +39,6 @@ export const MAIHAR_CENTER = {
   lng: 80.7585,
 };
 
-// Demo OTP constant (REAL INTEGRATION NOTE: Replace with SMS OTP gateway e.g. NIC/MSG91/CDAC SMS service)
-export const DEMO_OTP = '1234';
-
 // Official Madhya Pradesh e-Nagarpalika Citizen Tax Payment Portal
 export const E_NAGARPALIKA_PORTAL_URL = 'https://enagarpalika.mp.gov.in/login';
 
@@ -365,54 +362,54 @@ export const HELPLINES: HelplineItem[] = [
     id: 'hl-fire',
     titleHi: 'अग्निशमन (फायर ब्रिगेड)',
     titleEn: 'Fire Brigade',
-    subtitleHi: 'आग लगने की आपात स्थिति (नमूना नंबर)',
-    subtitleEn: 'Fire emergency response (Sample number)',
-    sampleNumber: '1800-000-0101',
+    subtitleHi: 'आग लगने की आपात स्थिति (24×7 सहायता)',
+    subtitleEn: 'Fire emergency response (24x7)',
+    sampleNumber: '101',
     category: 'fire',
   },
   {
     id: 'hl-ambulance',
     titleHi: 'एम्बुलेंस सेवा',
     titleEn: 'Ambulance Service',
-    subtitleHi: 'चिकित्सा आपातकाल 24×7 (नमूना नंबर)',
-    subtitleEn: 'Medical emergency 24x7 (Sample number)',
-    sampleNumber: '1800-000-0108',
+    subtitleHi: 'चिकित्सा आपातकाल 24×7',
+    subtitleEn: 'Medical emergency 24x7',
+    sampleNumber: '108',
     category: 'ambulance',
   },
   {
     id: 'hl-police',
     titleHi: 'पुलिस सहायता',
     titleEn: 'Police Helpline',
-    subtitleHi: 'मैहर पुलिस नियंत्रण कक्ष (नमूना नंबर)',
-    subtitleEn: 'Maihar police control room (Sample number)',
-    sampleNumber: '1800-000-0100',
+    subtitleHi: 'मैहर पुलिस नियंत्रण कक्ष',
+    subtitleEn: 'Maihar police control room',
+    sampleNumber: '112',
     category: 'police',
   },
   {
     id: 'hl-municipal',
     titleHi: 'नगर पालिका मैहर कार्यालय',
     titleEn: 'Nagar Palika Office',
-    subtitleHi: 'नागरिक सुविधा एवं शिकायत केंद्र (नमूना नंबर)',
-    subtitleEn: 'Citizen desk & grievance cell (Sample number)',
-    sampleNumber: '07674-000-311',
+    subtitleHi: 'नागरिक सुविधा एवं शिकायत केंद्र',
+    subtitleEn: 'Citizen desk & grievance cell',
+    sampleNumber: '07674-232311',
     category: 'municipal',
   },
   {
     id: 'hl-women',
     titleHi: 'महिला हेल्पलाइन',
     titleEn: 'Women Helpline',
-    subtitleHi: 'महिला सुरक्षा एवं परामर्श (नमूना नंबर)',
-    subtitleEn: 'Women safety & assistance (Sample number)',
-    sampleNumber: '1800-000-1090',
+    subtitleHi: 'महिला सुरक्षा एवं परामर्श सेवा',
+    subtitleEn: 'Women safety & assistance',
+    sampleNumber: '1090',
     category: 'women',
   },
   {
     id: 'hl-electricity',
     titleHi: 'विद्युत फॉल्ट शिकायत',
     titleEn: 'Electricity Fault',
-    subtitleHi: 'बिजली आपूर्ति एवं ट्रांसफार्मर खराबी (नमूना नंबर)',
-    subtitleEn: 'Power outage & transformer fault (Sample number)',
-    sampleNumber: '1800-000-1912',
+    subtitleHi: 'बिजली आपूर्ति एवं ट्रांसफार्मर खराबी',
+    subtitleEn: 'Power outage & transformer fault',
+    sampleNumber: '1912',
     category: 'electricity',
   },
 ];

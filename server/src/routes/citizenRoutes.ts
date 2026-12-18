@@ -2,25 +2,10 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { requireAuth, requireCitizen } from '../middleware/auth.js';
-import { createPresignedUpload } from '../services/s3Service.js';
 
 export const citizenRoutes = Router();
 
 citizenRoutes.use(requireAuth, requireCitizen);
-
-citizenRoutes.post('/uploads/presign', async (req, res) => {
-  const schema = z.object({
-    folder: z.enum(['complaints', 'works', 'news']).default('complaints'),
-    contentType: z.enum(['image/jpeg', 'image/webp', 'image/png']).default('image/jpeg'),
-  });
-  const parsed = schema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: 'Invalid upload metadata' });
-    return;
-  }
-  const result = await createPresignedUpload(parsed.data.folder, parsed.data.contentType);
-  res.json(result);
-});
 
 citizenRoutes.get('/complaints', async (req, res) => {
   const mobile = req.auth!.mobile;
@@ -77,7 +62,19 @@ citizenRoutes.post('/complaints', async (req, res) => {
     [id, req.auth!.name || req.auth!.mobile]
   );
 
-  res.status(201).json({ complaint: { ...inserted.rows[0], history: [] } });
+  res.status(201).json({
+    complaint: {
+      ...inserted.rows[0],
+      history: [
+        {
+          time: inserted.rows[0].createdAt,
+          status: 'Registered',
+          note: 'Registered by citizen with live GPS.',
+          by: req.auth!.name || req.auth!.mobile,
+        },
+      ],
+    },
+  });
 });
 
 citizenRoutes.post('/complaints/:id/rate', async (req, res) => {
@@ -157,7 +154,7 @@ citizenRoutes.get('/bookings/tanker', async (req, res) => {
     `SELECT id, citizen_mobile AS mobile, citizen_name AS name, ward_id AS ward, address, lat, lng,
             capacity_liters AS "capacityLiters", purpose, preferred_date::text AS "preferredDate",
             preferred_slot AS "preferredSlot", status, assigned_driver_name AS "assignedDriver",
-            vehicle_number AS "vehicleNumber", notes, created_at AS "createdAt"
+            vehicle_number AS "vehicleNumber", notes, created_at AS "bookedAt"
      FROM water_tanker_bookings WHERE citizen_mobile = $1 ORDER BY created_at DESC`,
     [req.auth!.mobile]
   );
@@ -189,7 +186,7 @@ citizenRoutes.post('/bookings/tanker', async (req, res) => {
   const inserted = await query(
     `INSERT INTO water_tanker_bookings (id, citizen_id, citizen_mobile, citizen_name, ward_id, address, lat, lng, capacity_liters, purpose, preferred_date, preferred_slot, status, notes)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'Requested', $13)
-     RETURNING id, status, created_at AS "createdAt"`,
+     RETURNING id, citizen_mobile AS mobile, citizen_name AS name, ward_id AS ward, address, lat, lng, capacity_liters AS "capacityLiters", purpose, preferred_date::text AS "preferredDate", preferred_slot AS "preferredSlot", status, notes, created_at AS "bookedAt"`,
     [id, req.auth!.sub, req.auth!.mobile, req.auth!.name || 'Citizen', d.ward, d.address, d.lat, d.lng, d.capacityLiters, d.purpose, d.preferredDate, d.preferredSlot, d.notes || null]
   );
   res.status(201).json({ booking: inserted.rows[0] });
@@ -200,7 +197,7 @@ citizenRoutes.get('/bookings/jcb', async (req, res) => {
     `SELECT id, citizen_mobile AS mobile, citizen_name AS name, ward_id AS ward, address, lat, lng,
             work_type AS "workType", duration_hours AS "durationHours", preferred_date::text AS "preferredDate",
             description, status, assigned_operator_name AS "assignedOperator",
-            vehicle_number AS "vehicleNumber", notes, created_at AS "createdAt"
+            vehicle_number AS "vehicleNumber", notes, created_at AS "bookedAt"
      FROM jcb_bookings WHERE citizen_mobile = $1 ORDER BY created_at DESC`,
     [req.auth!.mobile]
   );
@@ -232,10 +229,27 @@ citizenRoutes.post('/bookings/jcb', async (req, res) => {
   const inserted = await query(
     `INSERT INTO jcb_bookings (id, citizen_id, citizen_mobile, citizen_name, ward_id, address, lat, lng, work_type, duration_hours, preferred_date, description, status, notes)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'Requested', $13)
-     RETURNING id, status, created_at AS "createdAt"`,
+     RETURNING id, citizen_mobile AS mobile, citizen_name AS name, ward_id AS ward, address, lat, lng, work_type AS "workType", duration_hours AS "durationHours", preferred_date::text AS "preferredDate", description, status, notes, created_at AS "bookedAt"`,
     [id, req.auth!.sub, req.auth!.mobile, req.auth!.name || 'Citizen', d.ward, d.address, d.lat, d.lng, d.workType, d.durationHours, d.preferredDate, d.description || null, d.notes || null]
   );
   res.status(201).json({ booking: inserted.rows[0] });
+});
+
+citizenRoutes.get('/notifications', async (req, res) => {
+  const rows = await query(
+    `SELECT id, title_hi AS "titleHi", title_en AS "titleEn", body_hi AS "bodyHi", body_en AS "bodyEn",
+            channel, is_read AS read, complaint_id AS "complaintId", target_mobile AS "targetMobile", created_at AS time
+     FROM notifications
+     WHERE target_mobile = $1 OR target_mobile IS NULL
+     ORDER BY created_at DESC LIMIT 50`,
+    [req.auth!.mobile]
+  );
+  res.json({ notifications: rows.rows });
+});
+
+citizenRoutes.post('/notifications/read-all', async (req, res) => {
+  await query(`UPDATE notifications SET is_read = TRUE WHERE target_mobile = $1`, [req.auth!.mobile]);
+  res.json({ ok: true });
 });
 
 citizenRoutes.post('/devices/register', async (req, res) => {

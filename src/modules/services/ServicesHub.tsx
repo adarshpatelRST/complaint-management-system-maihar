@@ -65,7 +65,7 @@ export const ServicesHub: React.FC<ServicesHubProps> = ({ onNavigate, onOpenRepo
         subtitle: t.serviceBillsSub,
         icon: CreditCard,
         onClick: () => {
-          window.location.href = E_NAGARPALIKA_PORTAL_URL;
+          window.open(E_NAGARPALIKA_PORTAL_URL, '_blank', 'noopener,noreferrer');
         },
       },
       {

@@ -1,45 +1,21 @@
 import React, { useState } from 'react';
 import {
   Building2,
-  CheckCircle2,
+  ExternalLink,
   FileCheck,
   FileText,
   Phone,
-  Search,
+  ShieldCheck,
   Users,
 } from 'lucide-react';
-import { SEED_CERTIFICATES } from '../../data/seedData';
+import { E_NAGARPALIKA_PORTAL_URL } from '../../constants';
 import { UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
-import { CertificateApplication } from '../../types';
 import { formatDate } from '../../utils/format';
 
 export const CityInfoView: React.FC = () => {
   const { notices, contacts, wardDirectory, language, t, showToast } = useApp();
   const [tab, setTab] = useState<'contacts' | 'wards' | 'notices' | 'certs'>('contacts');
-  const [appId, setAppId] = useState('MHR-BC-2026-101');
-  const [certResult, setCertResult] = useState<CertificateApplication | null>(null);
-  const [certError, setCertError] = useState('');
-
-  const handleCheckStatus = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = appId.trim().toUpperCase();
-    if (!cleaned) {
-      setCertError(t.errAppIdRequired);
-      setCertResult(null);
-      return;
-    }
-    const found = SEED_CERTIFICATES.find(
-      (c) => c.applicationId.toUpperCase() === cleaned
-    );
-    if (!found) {
-      setCertError(t.errAppIdNotFound);
-      setCertResult(null);
-      return;
-    }
-    setCertError('');
-    setCertResult(found);
-  };
 
   const tabs: {
     id: 'contacts' | 'wards' | 'notices' | 'certs';
@@ -173,83 +149,44 @@ export const CityInfoView: React.FC = () => {
       {/* Tab 4: Certificates & Building Permission */}
       {tab === 'certs' && (
         <div className="space-y-3.5">
-          <div className={`${UI.card} p-3.5 space-y-2 text-xs leading-relaxed`}>
+          <div className={`${UI.card} p-4 space-y-2.5 text-xs leading-relaxed`}>
             <h3 className="text-sm font-bold text-[var(--mnp-text)]">{t.certInfoTitle}</h3>
             <p className="text-[var(--mnp-text-secondary)]">{t.certBirthDeathInfo}</p>
             <p className="text-[var(--mnp-text-secondary)]">{t.certBuildingInfo}</p>
           </div>
 
-          <form onSubmit={handleCheckStatus} className={`${UI.card} p-4 space-y-3`}>
-            <label
-              htmlFor="cert-app-id"
-              className="block text-sm font-bold text-[var(--mnp-text)]"
+          <div className={`${UI.card} p-4 space-y-3`}>
+            <div className="flex items-start gap-2.5">
+              <ShieldCheck className="w-5 h-5 text-[var(--mnp-primary)] shrink-0 mt-0.5" />
+              <div className="space-y-1 text-xs">
+                <h4 className="font-bold text-[var(--mnp-text)]">
+                  {language === 'hi'
+                    ? 'आधिकारिक प्रमाण-पत्र आवेदन एवं स्थिति जांच (MP e-Nagarpalika)'
+                    : 'Official Certificate Verification & Building Permission Portal'}
+                </h4>
+                <p className="text-[var(--mnp-text-secondary)] leading-relaxed">
+                  {language === 'hi'
+                    ? 'जन्म, मृत्यु, विवाह प्रमाण-पत्र तथा भवन निर्माण अनुमति की लाइव आवेदन स्थिति और प्रमाण-पत्र डाउनलोड के लिए मध्य प्रदेश शासन के ई-नगरपालिका पोर्टल का उपयोग करें।'
+                    : 'Check live application status, apply, or download verified Birth, Death, Marriage certificates and Building Permissions on the official Government of MP e-Nagarpalika portal.'}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                window.open(E_NAGARPALIKA_PORTAL_URL, '_blank', 'noopener,noreferrer')
+              }
+              className={`${UI.btnPrimary} w-full text-xs flex items-center justify-center gap-2`}
             >
-              {t.checkStatusTitle}
-            </label>
-            <div className="flex gap-2">
-              <input
-                id="cert-app-id"
-                type="text"
-                value={appId}
-                onChange={(e) => {
-                  setAppId(e.target.value);
-                  setCertError('');
-                }}
-                placeholder={t.appIdPlaceholder}
-                className={`${UI.input} flex-1 uppercase`}
-              />
-              <button
-                type="submit"
-                className={`${UI.btnPrimary} text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0`}
-              >
-                <Search className="w-4 h-4" />
-                <span>{t.checkStatusBtn}</span>
-              </button>
-            </div>
-
-            <div className="flex flex-wrap gap-1.5">
-              {SEED_CERTIFICATES.map((sc) => (
-                <button
-                  key={sc.applicationId}
-                  type="button"
-                  onClick={() => {
-                    setAppId(sc.applicationId);
-                    setCertResult(sc);
-                    setCertError('');
-                  }}
-                  className="px-3 py-1 rounded-full border border-[var(--mnp-border-strong)] bg-[var(--mnp-surface-muted)] text-[11px] font-bold text-[var(--mnp-primary)] tabular-nums"
-                >
-                  {sc.applicationId}
-                </button>
-              ))}
-            </div>
-
-            {certError && (
-              <p className={UI.errorText} role="alert">
-                {certError}
-              </p>
-            )}
-          </form>
-
-          {certResult && (
-            <div className="rounded-[12px] border border-[#A7DFBA] dark:border-[#1E5C38] bg-[var(--mnp-success-bg)] p-4 space-y-2 text-xs shadow-[var(--mnp-shadow-card)]">
-              <div className="flex items-center gap-2 text-[var(--mnp-success)] font-bold text-sm">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>{language === 'hi' ? certResult.statusHi : certResult.statusEn}</span>
-              </div>
-              <div className="space-y-1 text-[var(--mnp-text-secondary)]">
-                <p>
-                  <strong className="text-[var(--mnp-text)]">ID:</strong>{' '}
-                  <span className="tabular-nums">{certResult.applicationId}</span>
-                </p>
-                <p>
-                  {language === 'hi' ? certResult.applicantHi : certResult.applicantEn} ·{' '}
-                  {t.wardLabel} {certResult.ward}
-                </p>
-                <p>{language === 'hi' ? certResult.remarksHi : certResult.remarksEn}</p>
-              </div>
-            </div>
-          )}
+              <span>
+                {language === 'hi'
+                  ? 'ई-नगरपालिका पोर्टल पर स्थिति जांचें'
+                  : 'Check Status on MP e-Nagarpalika'}
+              </span>
+              <ExternalLink className="w-4 h-4 shrink-0" />
+            </button>
+          </div>
         </div>
       )}
     </div>

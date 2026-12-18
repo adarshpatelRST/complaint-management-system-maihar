@@ -14,12 +14,10 @@ Since you do not have cloud, SMS, or app store accounts yet, follow this exact c
 1. **Create AWS Account**: Go to [aws.amazon.com](https://aws.amazon.com) → Sign up with official email + business/municipal PAN + credit/debit card (₹2 verification charge).
 2. **Select Region**: Always choose **Asia Pacific (Mumbai) — `ap-south-1`** for lowest latency in Madhya Pradesh and Indian data-residency compliance.
 3. **Provision Core Services**:
-   - **Database**: **Amazon RDS for PostgreSQL 16** (`db.t4g.micro` or `db.t4g.small`, private subnet, automated 7-day backups). Run `docs/database-schema.sql` to initialize tables.
-   - **Storage + CDN (Web & Photos)**:
-     - **S3 Bucket 1 (`maihar-web-citizen`)** + **CloudFront** → Hosts responsive Citizen Web App (`app.maiharnagarpalika.in`).
-     - **S3 Bucket 2 (`maihar-web-officer`)** + **CloudFront** → Hosts Officer/CMO/Admin Web Portal (`admin.maiharnagarpalika.in`).
-     - **S3 Bucket 3 (`maihar-media-uploads`)** + **CloudFront** → Stores compressed live complaint photos & municipal work photos via presigned URLs.
-   - **Backend API Server**: **AWS App Runner** or **ECS Fargate** (Node.js + Express/Fastify) at `api.maiharnagarpalika.in`.
+   - **Database & Media Storage**: **Amazon RDS for PostgreSQL 16** (`db.t4g.small` with gp3 auto-scaling storage, private subnet, automated 7-day backups). Stores all structured records **and** uploaded complaint/work images & files (`media_files` `BYTEA` table). Run `docs/database-schema.sql` to initialize tables.
+   - **Web Hosting + CDN**:
+     - **S3 Static Site + CloudFront** (or **AWS Amplify**) → Hosts compiled React SPA (`app.maiharnagarpalika.in` & `admin.maiharnagarpalika.in`).
+   - **Backend API Server**: **AWS App Runner** or **ECS Fargate** (Node.js + Express) at `api.maiharnagarpalika.in`.
    - **HTTPS SSL**: **AWS Certificate Manager (ACM)** (free SSL certificates for CloudFront & Load Balancers).
 
 ---

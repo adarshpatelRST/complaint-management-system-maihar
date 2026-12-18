@@ -12,21 +12,19 @@ import {
   User,
   UserPlus,
 } from 'lucide-react';
-import { DEMO_OTP, WARDS } from '../../constants';
-import {
-  DEFAULT_CITIZEN_MOBILE,
-  DEFAULT_CITIZEN_NAME,
-  DEFAULT_CITIZEN_WARD,
-} from '../../data/seedData';
+import { WARDS } from '../../constants';
+import { CAN_SWITCH_PORTAL } from '../../config/appFlavor';
+import { apiClient, isLiveApiEnabled } from '../../services/apiClient';
 import { UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
-
-// REAL INTEGRATION NOTE: Connect mobile OTP dispatch & verification to a DLT-approved
-// Indian SMS Gateway (NIC SMS / MSG91 / C-DAC) with backend rate-limiting and token session.
 
 interface OnboardingViewProps {
   initialTab?: 'login' | 'register';
   onBack?: () => void;
+}
+
+function generateSixDigitOtp(): string {
+  return String(Math.floor(100000 + Math.random() * 900000));
 }
 
 export const OnboardingView: React.FC<OnboardingViewProps> = ({
@@ -37,7 +35,6 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
     language,
     setLanguage,
     t,
-    citizens,
     findCitizenByMobile,
     loginCitizen,
     registerCitizen,
@@ -47,10 +44,12 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
 
   const [authTab, setAuthTab] = useState<'login' | 'register'>(initialTab);
   const [step, setStep] = useState<'form' | 'otp'>('form');
-  const [mobile, setMobile] = useState(initialTab === 'login' ? DEFAULT_CITIZEN_MOBILE : '');
+  const [mobile, setMobile] = useState('');
   const [name, setName] = useState('');
-  const [ward, setWard] = useState<number>(DEFAULT_CITIZEN_WARD);
+  const [ward, setWard] = useState<number>(WARDS[0]?.id || 1);
   const [otp, setOtp] = useState('');
+  const [sessionOtp, setSessionOtp] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [timer, setTimer] = useState(30);
 
@@ -59,7 +58,8 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
     setStep('form');
     setError('');
     setOtp('');
-    setMobile(initialTab === 'login' ? DEFAULT_CITIZEN_MOBILE : '');
+    setSessionOtp('');
+    setMobile('');
   }, [initialTab]);
 
   useEffect(() => {
@@ -75,15 +75,42 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
     setStep('form');
     setError('');
     setOtp('');
-    if (tab === 'login') {
-      setMobile(DEFAULT_CITIZEN_MOBILE);
-    } else {
-      setMobile('');
-      setName('');
-    }
+    setSessionOtp('');
+    setMobile('');
+    setName('');
   };
 
-  const handleSendOtp = (e: React.FormEvent) => {
+  const dispatchOtp = async (cleanedMobile: string) => {
+    if (isLiveApiEnabled()) {
+      const purpose = authTab === 'login' ? 'citizen_login' : 'citizen_register';
+      const res = await apiClient.sendCitizenOtp(cleanedMobile, purpose);
+      if (res.devOtp) {
+        setSessionOtp(res.devOtp);
+        showToast(
+          language === 'hi' ? `OTP भेजा गया: ${res.devOtp}` : `OTP Sent: ${res.devOtp}`,
+          `${t.otpSentTo} +91 ${cleanedMobile}`,
+          'SMS'
+        );
+      } else {
+        showToast(
+          language === 'hi' ? 'SMS OTP भेजा गया' : 'SMS OTP Sent',
+          `${t.otpSentTo} +91 ${cleanedMobile}`,
+          'SMS'
+        );
+      }
+      return;
+    }
+
+    const generated = generateSixDigitOtp();
+    setSessionOtp(generated);
+    showToast(
+      language === 'hi' ? `सत्यापन OTP: ${generated}` : `Verification OTP: ${generated}`,
+      `${t.otpSentTo} +91 ${cleanedMobile}`,
+      'SMS'
+    );
+  };
+
+  const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = mobile.replace(/\D/g, '');
     if (cleaned.length !== 10) {
@@ -91,62 +118,97 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
       return;
     }
 
-    if (authTab === 'login') {
-      const existing = findCitizenByMobile(cleaned);
-      if (!existing) {
-        setError(t.errCitizenNotFound);
-        return;
+    if (!isLiveApiEnabled()) {
+      if (authTab === 'login') {
+        const existing = findCitizenByMobile(cleaned);
+        if (!existing) {
+          setError(t.errCitizenNotFound);
+          return;
+        }
+        setName(existing.name);
+        setWard(existing.ward);
+      } else {
+        if (findCitizenByMobile(cleaned)) {
+          setError(t.errCitizenAlreadyExists);
+          return;
+        }
+        if (name.trim().length < 2) {
+          setError(t.errInvalidName);
+          return;
+        }
       }
-      setName(existing.name);
-      setWard(existing.ward);
-    } else {
-      if (findCitizenByMobile(cleaned)) {
-        setError(t.errCitizenAlreadyExists);
-        return;
-      }
-      if (name.trim().length < 2) {
-        setError(t.errInvalidName);
-        return;
-      }
+    } else if (authTab === 'register' && name.trim().length < 2) {
+      setError(t.errInvalidName);
+      return;
     }
 
     setError('');
-    setMobile(cleaned);
-    setStep('otp');
-    setTimer(30);
-    setOtp('');
-    showToast(
-      language === 'hi' ? 'डेमो SMS OTP: 1234' : 'Simulated SMS OTP: 1234',
-      `${t.otpSentTo} +91 ${cleaned}`,
-      'SMS'
-    );
+    setIsSubmitting(true);
+    try {
+      setMobile(cleaned);
+      await dispatchOtp(cleaned);
+      setStep('otp');
+      setTimer(30);
+      setOtp('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t.errInvalidMobile);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleResend = () => {
-    if (timer > 0) return;
-    setTimer(30);
+  const handleResend = async () => {
+    if (timer > 0 || isSubmitting) return;
+    setIsSubmitting(true);
     setError('');
-    showToast(
-      language === 'hi' ? 'OTP पुनः भेजा गया: 1234' : 'OTP Resent: 1234',
-      `${t.otpSentTo} +91 ${mobile}`,
-      'SMS'
-    );
+    try {
+      await dispatchOtp(mobile);
+      setTimer(30);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t.errInvalidOtp);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleVerifyOtp = (e: React.FormEvent) => {
+  const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (otp.trim() !== DEMO_OTP) {
+    const cleanOtp = otp.trim();
+    if (cleanOtp.length < 4) {
       setError(t.errInvalidOtp);
       return;
     }
+
     setError('');
-    if (authTab === 'login') {
-      const res = loginCitizen(mobile);
-      if (!res.ok && res.error) {
-        setError(res.error);
+    setIsSubmitting(true);
+    try {
+      if (isLiveApiEnabled()) {
+        const verifiedCitizen = await apiClient.verifyCitizenOtp({
+          mobile,
+          otp: cleanOtp,
+          ...(authTab === 'register' ? { name: name.trim(), wardId: ward } : {}),
+        });
+        registerCitizen(verifiedCitizen.mobile, verifiedCitizen.name, verifiedCitizen.ward);
+        return;
       }
-    } else {
-      registerCitizen(mobile, name.trim(), ward);
+
+      if (!sessionOtp || cleanOtp !== sessionOtp) {
+        setError(t.errInvalidOtp);
+        return;
+      }
+
+      if (authTab === 'login') {
+        const res = loginCitizen(mobile);
+        if (!res.ok && res.error) {
+          setError(res.error);
+        }
+      } else {
+        registerCitizen(mobile, name.trim(), ward);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t.errInvalidOtp);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -320,31 +382,12 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
 
               <button
                 type="submit"
-                className={`${UI.btnPrimary} w-full min-h-[50px] flex items-center justify-center gap-2`}
+                disabled={isSubmitting}
+                className={`${UI.btnPrimary} w-full min-h-[50px] flex items-center justify-center gap-2 disabled:opacity-60`}
               >
                 <span>{t.sendOtp}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
-
-              {authTab === 'login' && (
-                <div className="pt-2 space-y-2">
-                  <p className="text-[11px] font-semibold text-[var(--mnp-text-muted)] text-center">
-                    {t.quickDemoCitizens}
-                  </p>
-                  <div className="flex flex-wrap justify-center gap-1.5">
-                    {citizens.slice(0, 3).map((c) => (
-                      <button
-                        key={c.mobile}
-                        type="button"
-                        onClick={() => loginCitizen(c.mobile)}
-                        className="min-h-[36px] px-3 rounded-full border border-[var(--mnp-border)] bg-[var(--mnp-bg)] hover:border-[var(--mnp-primary)] text-[11px] font-semibold text-[var(--mnp-text-secondary)] transition-colors"
-                      >
-                        {c.name.split(' ')[0]} · <span className="tabular-nums">{c.mobile}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
             </form>
           ) : (
             <form onSubmit={handleVerifyOtp} className="space-y-4">
@@ -356,13 +399,13 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 id="onboard-otp"
                 type="text"
                 inputMode="numeric"
-                maxLength={4}
+                maxLength={6}
                 value={otp}
                 onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
-                placeholder="1234"
+                placeholder="• • • • • •"
                 aria-label="OTP"
                 autoFocus
-                className={`${UI.input} min-h-[54px] text-center text-xl font-bold tracking-[0.5em] tabular-nums shadow-xs`}
+                className={`${UI.input} min-h-[54px] text-center text-xl font-bold tracking-[0.4em] tabular-nums shadow-xs`}
               />
 
               {error && (
@@ -373,7 +416,8 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
 
               <button
                 type="submit"
-                className={`${UI.btnPrimary} w-full min-h-[50px] flex items-center justify-center gap-2`}
+                disabled={isSubmitting}
+                className={`${UI.btnPrimary} w-full min-h-[50px] flex items-center justify-center gap-2 disabled:opacity-60`}
               >
                 <CheckCircle2 className="w-4 h-4" />
                 <span>{t.verifyOtp}</span>
@@ -393,7 +437,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
 
                 <button
                   type="button"
-                  disabled={timer > 0}
+                  disabled={timer > 0 || isSubmitting}
                   onClick={handleResend}
                   className={`min-h-[44px] px-3 rounded-[10px] text-xs font-bold flex items-center gap-1.5 tabular-nums ${
                     timer > 0
@@ -409,30 +453,19 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
           )}
         </div>
 
-        {/* Clean Bottom Portal Links */}
-        <div className="space-y-2.5 pt-2 border-t border-[var(--mnp-border)]">
-          <button
-            type="button"
-            onClick={() => setAppMode('officer')}
-            className="w-full min-h-[48px] px-4 rounded-[12px] bg-[var(--mnp-primary-soft)] text-[var(--mnp-primary)] text-xs font-bold flex items-center justify-center gap-2 hover:opacity-95 transition-opacity"
-          >
-            <ShieldCheck className="w-4 h-4 shrink-0" />
-            <span>{t.switchToEmployeeLogin}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              const res = loginCitizen(DEFAULT_CITIZEN_MOBILE);
-              if (!res.ok) {
-                registerCitizen(DEFAULT_CITIZEN_MOBILE, DEFAULT_CITIZEN_NAME, DEFAULT_CITIZEN_WARD);
-              }
-            }}
-            className="w-full min-h-[40px] text-xs font-semibold text-[var(--mnp-text-muted)] hover:text-[var(--mnp-primary)] transition-colors"
-          >
-            {t.skipDemoLogin}
-          </button>
-        </div>
+        {/* Clean Bottom Portal Link */}
+        {CAN_SWITCH_PORTAL && (
+          <div className="pt-2 border-t border-[var(--mnp-border)]">
+            <button
+              type="button"
+              onClick={() => setAppMode('officer')}
+              className="w-full min-h-[48px] px-4 rounded-[12px] bg-[var(--mnp-primary-soft)] text-[var(--mnp-primary)] text-xs font-bold flex items-center justify-center gap-2 hover:opacity-95 transition-opacity"
+            >
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              <span>{t.switchToEmployeeLogin}</span>
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

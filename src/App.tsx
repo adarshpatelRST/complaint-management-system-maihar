@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { BottomNav } from './components/BottomNav';
 import { CitizenDesktopSidebar } from './components/CitizenDesktopSidebar';
 import { NotificationToast } from './components/NotificationToast';
@@ -6,7 +6,6 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { PhoneShell } from './components/PhoneShell';
 import { TopBar } from './components/TopBar';
 import { BillsView } from './modules/bills/BillsView';
-import { CityInfoView } from './modules/cityinfo/CityInfoView';
 import { ComplaintDetail } from './modules/complaints/ComplaintDetail';
 import { ComplaintList } from './modules/complaints/ComplaintList';
 import { ReportFlow } from './modules/complaints/ReportFlow';
@@ -15,22 +14,42 @@ import { GarbageVanView } from './modules/garbage/GarbageVanView';
 import { HelplinesView } from './modules/helplines/HelplinesView';
 import { HomeView } from './modules/home/HomeView';
 import { InfoPagesView } from './modules/info/InfoPagesView';
-import { NearbyView } from './modules/nearby/NearbyView';
 import { NotificationsView } from './modules/notifications/NotificationsView';
-import { OfficerApp } from './modules/officer/OfficerApp';
 import { OnboardingView } from './modules/onboarding/OnboardingView';
 import { ProfileView } from './modules/profile/ProfileView';
 import { ServicesHub } from './modules/services/ServicesHub';
-import { TempleView } from './modules/temple/TempleView';
 import { AppProvider, useApp } from './store/AppContext';
 import { CitizenScreen, CitizenTab, ComplaintCategoryId, PlaceTypeId } from './types';
 import { E_NAGARPALIKA_PORTAL_URL } from './constants';
 import { AppIssuesView } from './modules/app_issues/AppIssuesView';
 import { AboutAppView } from './modules/about_app/AboutAppView';
-import { AchievementsView } from './modules/achievements/AchievementsView';
-import { NewsView } from './modules/news/NewsView';
 import { WaterTankerBookingView } from './modules/bookings/WaterTankerBookingView';
 import { JcbBookingView } from './modules/bookings/JcbBookingView';
+
+const OfficerApp = lazy(() =>
+  import('./modules/officer/OfficerApp').then((m) => ({ default: m.OfficerApp }))
+);
+const CityInfoView = lazy(() =>
+  import('./modules/cityinfo/CityInfoView').then((m) => ({ default: m.CityInfoView }))
+);
+const NearbyView = lazy(() =>
+  import('./modules/nearby/NearbyView').then((m) => ({ default: m.NearbyView }))
+);
+const TempleView = lazy(() =>
+  import('./modules/temple/TempleView').then((m) => ({ default: m.TempleView }))
+);
+const AchievementsView = lazy(() =>
+  import('./modules/achievements/AchievementsView').then((m) => ({ default: m.AchievementsView }))
+);
+const NewsView = lazy(() =>
+  import('./modules/news/NewsView').then((m) => ({ default: m.NewsView }))
+);
+
+const LazyFallback: React.FC = () => (
+  <div className="flex-1 flex items-center justify-center min-h-[240px] p-6">
+    <div className="w-8 h-8 rounded-full border-3 border-[var(--mnp-primary-soft)] border-t-[var(--mnp-primary)] animate-spin" />
+  </div>
+);
 
 type GuestView = 'front' | 'login' | 'register' | FrontPublicScreen;
 
@@ -100,17 +119,19 @@ const CitizenShell: React.FC = () => {
       <div className="flex-1 flex flex-col min-h-0">
         <TopBar title={guestTitleMap[guestView]} onBack={() => setGuestView('front')} />
         <main className="flex-1 overflow-y-auto phone-scroll bg-[var(--mnp-bg)]">
-          {guestView === 'garbage' && <GarbageVanView />}
-          {guestView === 'temple' && <TempleView />}
-          {guestView === 'helplines' && <HelplinesView />}
-          {guestView === 'nearby' && <NearbyView initialCategory={nearbyCategory} />}
-          {guestView === 'cityinfo' && <CityInfoView />}
-          {guestView === 'achievements' && <AchievementsView />}
-          {guestView === 'news' && <NewsView />}
-          {(guestView === 'about' ||
-            guestView === 'faq' ||
-            guestView === 'terms' ||
-            guestView === 'privacy') && <InfoPagesView page={guestView} />}
+          <Suspense fallback={<LazyFallback />}>
+            {guestView === 'garbage' && <GarbageVanView />}
+            {guestView === 'temple' && <TempleView />}
+            {guestView === 'helplines' && <HelplinesView />}
+            {guestView === 'nearby' && <NearbyView initialCategory={nearbyCategory} />}
+            {guestView === 'cityinfo' && <CityInfoView />}
+            {guestView === 'achievements' && <AchievementsView />}
+            {guestView === 'news' && <NewsView />}
+            {(guestView === 'about' ||
+              guestView === 'faq' ||
+              guestView === 'terms' ||
+              guestView === 'privacy') && <InfoPagesView page={guestView} />}
+          </Suspense>
         </main>
       </div>
     );
@@ -118,7 +139,7 @@ const CitizenShell: React.FC = () => {
 
   const navigate = (target: CitizenScreen) => {
     if (target === 'bills') {
-      window.location.href = E_NAGARPALIKA_PORTAL_URL;
+      window.open(E_NAGARPALIKA_PORTAL_URL, '_blank', 'noopener,noreferrer');
       return;
     }
     setPreviousScreen(screen);
@@ -239,77 +260,79 @@ const CitizenShell: React.FC = () => {
         />
 
         <main className="flex-1 overflow-y-auto phone-scroll bg-[var(--mnp-bg)]">
-        {screen === 'home' && (
-          <HomeView
-            onNavigate={navigate}
-            onOpenComplaint={openComplaint}
-            onOpenNearbyCategory={openNearbyCategory}
-            onOpenReportCategory={openReportCategory}
-          />
-        )}
-        {screen === 'report' && (
-          <ReportFlow
-            initialCategory={reportCategory}
-            onSuccessViewComplaint={(id) => openComplaint(id)}
-            onCancel={() => navigate('home')}
-          />
-        )}
-        {screen === 'services' && (
-          <ServicesHub
-            onNavigate={navigate}
-            onOpenReportCategory={openReportCategory}
-          />
-        )}
-        {screen === 'nearby' && <NearbyView initialCategory={nearbyCategory} />}
-        {screen === 'profile' && (
-          <ProfileView
-            onOpenMyComplaints={() => navigate('complaints')}
-            onNavigate={navigate}
-          />
-        )}
-        {screen === 'complaints' && (
-          <ComplaintList
-            onSelectComplaint={openComplaint}
-            onReportNew={() => navigate('report')}
-          />
-        )}
-        {screen === 'complaint_detail' && selectedComplaintId && (
-          <ComplaintDetail complaintId={selectedComplaintId} onBack={handleBack} />
-        )}
-        {screen === 'helplines' && <HelplinesView />}
-        {screen === 'bills' && <BillsView />}
-        {screen === 'garbage' && <GarbageVanView />}
-        {screen === 'temple' && <TempleView />}
-        {screen === 'cityinfo' && <CityInfoView />}
-        {screen === 'notifications' && (
-          <NotificationsView
-            onOpenComplaint={openComplaint}
-            onReportNew={() => navigate('report')}
-          />
-        )}
-        {(screen === 'about' ||
-          screen === 'faq' ||
-          screen === 'terms' ||
-          screen === 'privacy') && <InfoPagesView page={screen} />}
-        {screen === 'app_issues' && (
-          <AppIssuesView
-            onCancel={() => navigate('services')}
-            onSuccessViewComplaint={(id) => openComplaint(id)}
-          />
-        )}
-        {screen === 'about_app' && (
-          <AboutAppView
-            onBack={() => navigate('services')}
-            onOpenAppIssues={() => navigate('app_issues')}
-            onOpenFaq={() => navigate('faq')}
-            onOpenTerms={() => navigate('terms')}
-            onOpenPrivacy={() => navigate('privacy')}
-          />
-        )}
-        {screen === 'achievements' && <AchievementsView />}
-        {screen === 'news' && <NewsView />}
-        {screen === 'tanker_booking' && <WaterTankerBookingView onBack={handleBack} />}
-        {screen === 'jcb_booking' && <JcbBookingView onBack={handleBack} />}
+          <Suspense fallback={<LazyFallback />}>
+            {screen === 'home' && (
+              <HomeView
+                onNavigate={navigate}
+                onOpenComplaint={openComplaint}
+                onOpenNearbyCategory={openNearbyCategory}
+                onOpenReportCategory={openReportCategory}
+              />
+            )}
+            {screen === 'report' && (
+              <ReportFlow
+                initialCategory={reportCategory}
+                onSuccessViewComplaint={(id) => openComplaint(id)}
+                onCancel={() => navigate('home')}
+              />
+            )}
+            {screen === 'services' && (
+              <ServicesHub
+                onNavigate={navigate}
+                onOpenReportCategory={openReportCategory}
+              />
+            )}
+            {screen === 'nearby' && <NearbyView initialCategory={nearbyCategory} />}
+            {screen === 'profile' && (
+              <ProfileView
+                onOpenMyComplaints={() => navigate('complaints')}
+                onNavigate={navigate}
+              />
+            )}
+            {screen === 'complaints' && (
+              <ComplaintList
+                onSelectComplaint={openComplaint}
+                onReportNew={() => navigate('report')}
+              />
+            )}
+            {screen === 'complaint_detail' && selectedComplaintId && (
+              <ComplaintDetail complaintId={selectedComplaintId} onBack={handleBack} />
+            )}
+            {screen === 'helplines' && <HelplinesView />}
+            {screen === 'bills' && <BillsView />}
+            {screen === 'garbage' && <GarbageVanView />}
+            {screen === 'temple' && <TempleView />}
+            {screen === 'cityinfo' && <CityInfoView />}
+            {screen === 'notifications' && (
+              <NotificationsView
+                onOpenComplaint={openComplaint}
+                onReportNew={() => navigate('report')}
+              />
+            )}
+            {(screen === 'about' ||
+              screen === 'faq' ||
+              screen === 'terms' ||
+              screen === 'privacy') && <InfoPagesView page={screen} />}
+            {screen === 'app_issues' && (
+              <AppIssuesView
+                onCancel={() => navigate('services')}
+                onSuccessViewComplaint={(id) => openComplaint(id)}
+              />
+            )}
+            {screen === 'about_app' && (
+              <AboutAppView
+                onBack={() => navigate('services')}
+                onOpenAppIssues={() => navigate('app_issues')}
+                onOpenFaq={() => navigate('faq')}
+                onOpenTerms={() => navigate('terms')}
+                onOpenPrivacy={() => navigate('privacy')}
+              />
+            )}
+            {screen === 'achievements' && <AchievementsView />}
+            {screen === 'news' && <NewsView />}
+            {screen === 'tanker_booking' && <WaterTankerBookingView onBack={handleBack} />}
+            {screen === 'jcb_booking' && <JcbBookingView onBack={handleBack} />}
+          </Suspense>
         </main>
       </div>
 
@@ -331,7 +354,13 @@ const MainApp: React.FC = () => {
     <PhoneShell>
       <OfflineIndicator />
       <NotificationToast />
-      {appMode === 'citizen' ? <CitizenShell /> : <OfficerApp />}
+      {appMode === 'citizen' ? (
+        <CitizenShell />
+      ) : (
+        <Suspense fallback={<LazyFallback />}>
+          <OfficerApp />
+        </Suspense>
+      )}
     </PhoneShell>
   );
 };

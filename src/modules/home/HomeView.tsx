@@ -134,7 +134,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         id: 'tax',
         label: t.tilePayTax,
         onClick: () => {
-          window.location.href = E_NAGARPALIKA_PORTAL_URL;
+          window.open(E_NAGARPALIKA_PORTAL_URL, '_blank', 'noopener,noreferrer');
         },
         icon: CreditCard,
         iconTint: ICON_CIRCLE_THEMES.indigo,
