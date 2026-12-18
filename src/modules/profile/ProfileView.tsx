@@ -47,7 +47,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const myCount = complaints.filter((c) => c.mobile === citizen.mobile).length;
 
   return (
-    <div className="p-4 space-y-4">
+    <div className="p-4 lg:p-6 max-w-3xl mx-auto w-full space-y-4">
       {/* Clean Avatar & Identity Fields */}
       <div className={`${UI.card} p-4 space-y-3`}>
         <div className="flex items-center gap-3.5 pb-2 border-b border-[var(--mnp-border)]">

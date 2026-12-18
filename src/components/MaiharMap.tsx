@@ -1,12 +1,10 @@
-import React from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { LocateFixed, MapPin, Minus, Plus } from 'lucide-react';
+import { API_CONFIG } from '../config/appFlavor';
 import { MAIHAR_CENTER } from '../constants';
 import { Language } from '../types';
 
-// REAL INTEGRATION NOTE: Replace this lightweight offline-ready schematic SVG map
-// with Google Maps JavaScript SDK, MapMyIndia (Mappls), or Leaflet + OSM tiles
-// and real-time WebSocket GPS coordinates from vehicle OBD/AIS-140 trackers.
-
-export interface MapPin {
+export interface MapPinItem {
   id: string;
   label: string;
   lat: number;
@@ -14,29 +12,33 @@ export interface MapPin {
   selected?: boolean;
 }
 
+// Keep exported name `MapPin` for compatibility with existing callers
+export type { MapPinItem as MapPin };
+
 interface MaiharMapProps {
   lang: Language;
-  pins?: MapPin[];
+  pins?: MapPinItem[];
   onSelectPin?: (id: string) => void;
   routePoints?: { lat: number; lng: number; label: string }[];
   movingMarker?: { lat: number; lng: number; label: string };
   heightClass?: string;
 }
 
-const MIN_LAT = 24.248;
-const MAX_LAT = 24.281;
-const MIN_LNG = 80.737;
-const MAX_LNG = 80.777;
+const TILE_SIZE = 256;
 
-function project(lat: number, lng: number) {
-  const x = ((lng - MIN_LNG) / (MAX_LNG - MIN_LNG)) * 340 + 10;
-  const y = ((MAX_LAT - lat) / (MAX_LAT - MIN_LAT)) * 220 + 10;
-  return {
-    x: Math.max(16, Math.min(344, x)),
-    y: Math.max(16, Math.min(224, y)),
-  };
+function latLngToWorldPixel(lat: number, lng: number, zoom: number) {
+  const scale = TILE_SIZE * Math.pow(2, zoom);
+  const siny = Math.sin((lat * Math.PI) / 180);
+  const clampedSiny = Math.min(Math.max(siny, -0.9999), 0.9999);
+  const x = ((lng + 180) / 360) * scale;
+  const y = (0.5 - Math.log((1 + clampedSiny) / (1 - clampedSiny)) / (4 * Math.PI)) * scale;
+  return { x, y };
 }
 
+/**
+ * Interactive OpenStreetMap (Free OSM Tiles) map with zoom, drag-pan,
+ * clickable location markers, route polylines, and moving vehicle marker.
+ */
 export const MaiharMap: React.FC<MaiharMapProps> = ({
   lang,
   pins = [],
@@ -45,191 +47,277 @@ export const MaiharMap: React.FC<MaiharMapProps> = ({
   movingMarker,
   heightClass = 'h-60',
 }) => {
-  const centerPt = project(MAIHAR_CENTER.lat, MAIHAR_CENTER.lng);
-  const shardaPt = project(24.2515, 80.7415);
-  const stationPt = project(24.2631, 80.7689);
-  const satnaRoadPt = project(24.2775, 80.764);
-  const katniRoadPt = project(24.252, 80.752);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ width: 380, height: 260 });
+  const [zoom, setZoom] = useState(14);
+  const [center, setCenter] = useState(() => {
+    const selected = pins.find((p) => p.selected);
+    if (selected) return { lat: selected.lat, lng: selected.lng };
+    if (movingMarker) return { lat: movingMarker.lat, lng: movingMarker.lng };
+    return { lat: MAIHAR_CENTER.lat, lng: MAIHAR_CENTER.lng };
+  });
+  const [tileErrors, setTileErrors] = useState<Record<string, boolean>>({});
+  const dragRef = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    startCenterWorld: { x: number; y: number };
+  } | null>(null);
 
-  const routePath =
+  useEffect(() => {
+    const selected = pins.find((p) => p.selected);
+    if (selected) {
+      setCenter({ lat: selected.lat, lng: selected.lng });
+    }
+  }, [pins]);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const updateSize = () => {
+      setSize({
+        width: el.clientWidth || 380,
+        height: el.clientHeight || 260,
+      });
+    };
+    updateSize();
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const centerWorld = latLngToWorldPixel(center.lat, center.lng, zoom);
+  const topLeftX = centerWorld.x - size.width / 2;
+  const topLeftY = centerWorld.y - size.height / 2;
+
+  const startTileX = Math.floor(topLeftX / TILE_SIZE);
+  const endTileX = Math.floor((topLeftX + size.width) / TILE_SIZE);
+  const startTileY = Math.floor(topLeftY / TILE_SIZE);
+  const endTileY = Math.floor((topLeftY + size.height) / TILE_SIZE);
+  const maxTileIdx = Math.pow(2, zoom);
+
+  const tiles: { key: string; url: string; left: number; top: number }[] = [];
+  for (let tx = startTileX; tx <= endTileX; tx++) {
+    for (let ty = startTileY; ty <= endTileY; ty++) {
+      if (ty < 0 || ty >= maxTileIdx) continue;
+      const wrappedX = ((tx % maxTileIdx) + maxTileIdx) % maxTileIdx;
+      const key = `${zoom}-${wrappedX}-${ty}`;
+      const url = API_CONFIG.mapTileUrl
+        .replace('{z}', String(zoom))
+        .replace('{x}', String(wrappedX))
+        .replace('{y}', String(ty));
+      tiles.push({
+        key,
+        url,
+        left: tx * TILE_SIZE - topLeftX,
+        top: ty * TILE_SIZE - topLeftY,
+      });
+    }
+  }
+
+  const projectScreen = useCallback(
+    (lat: number, lng: number) => {
+      const w = latLngToWorldPixel(lat, lng, zoom);
+      return {
+        x: w.x - topLeftX,
+        y: w.y - topLeftY,
+      };
+    },
+    [zoom, topLeftX, topLeftY]
+  );
+
+  const handlePointerDown = (e: React.PointerEvent) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    dragRef.current = {
+      active: true,
+      startX: e.clientX,
+      startY: e.clientY,
+      startCenterWorld: centerWorld,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent) => {
+    if (!dragRef.current?.active) return;
+    const dx = e.clientX - dragRef.current.startX;
+    const dy = e.clientY - dragRef.current.startY;
+    const scale = TILE_SIZE * Math.pow(2, zoom);
+    const nextWorldX = dragRef.current.startCenterWorld.x - dx;
+    const nextWorldY = dragRef.current.startCenterWorld.y - dy;
+
+    const lng = (nextWorldX / scale) * 360 - 180;
+    const n = Math.PI - (2 * Math.PI * nextWorldY) / scale;
+    const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+    setCenter({ lat, lng });
+  };
+
+  const handlePointerUp = () => {
+    dragRef.current = null;
+  };
+
+  const routeSvgPath =
     routePoints && routePoints.length > 1
       ? routePoints
-          .map((p, i) => {
-            const pt = project(p.lat, p.lng);
-            return `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`;
+          .map((pt, i) => {
+            const p = projectScreen(pt.lat, pt.lng);
+            return `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
           })
           .join(' ')
       : '';
 
-  const vanPt = movingMarker ? project(movingMarker.lat, movingMarker.lng) : null;
+  const movingPt = movingMarker ? projectScreen(movingMarker.lat, movingMarker.lng) : null;
 
   return (
     <div
-      className={`relative w-full ${heightClass} rounded-[12px] border border-[var(--mnp-border)] shadow-[var(--mnp-shadow-card)] overflow-hidden bg-[#EAF0F6] dark:bg-[#101A26] select-none`}
+      ref={containerRef}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
+      role="region"
+      aria-label={lang === 'hi' ? 'मैहर ओपनस्ट्रीट लाइव मानचित्र' : 'Maihar OpenStreetMap Live Map'}
+      className={`relative w-full ${heightClass} rounded-[12px] border border-[var(--mnp-border)] shadow-[var(--mnp-shadow-card)] overflow-hidden bg-[#E6EDF5] dark:bg-[#101A26] select-none touch-none cursor-grab active:cursor-grabbing`}
     >
-      <svg viewBox="0 0 360 240" className="w-full h-full" role="img" aria-label="Maihar town map">
-        <defs>
-          <pattern id="maiharGrid" width="30" height="30" patternUnits="userSpaceOnUse">
-            <path
-              d="M 30 0 L 0 0 0 30"
-              fill="none"
-              stroke="currentColor"
-              className="text-slate-300/60 dark:text-slate-800"
-              strokeWidth="0.7"
+      {/* Free OpenStreetMap Slippy Tile Layer */}
+      <div className="absolute inset-0 pointer-events-none">
+        {tiles.map((tile) =>
+          tileErrors[tile.key] ? (
+            <div
+              key={tile.key}
+              style={{ left: tile.left, top: tile.top, width: TILE_SIZE, height: TILE_SIZE }}
+              className="absolute border border-slate-300/40 dark:border-slate-800/50 bg-[#E6EDF5] dark:bg-[#131F2C]"
             />
-          </pattern>
-        </defs>
-        <rect width="360" height="240" fill="url(#maiharGrid)" />
+          ) : (
+            <img
+              key={tile.key}
+              src={tile.url}
+              alt=""
+              draggable={false}
+              onError={() => setTileErrors((prev) => ({ ...prev, [tile.key]: true }))}
+              style={{ left: tile.left, top: tile.top, width: TILE_SIZE, height: TILE_SIZE }}
+              className="absolute max-w-none dark:brightness-90 dark:contrast-110"
+            />
+          )
+        )}
+      </div>
 
-        <ellipse
-          cx={shardaPt.x}
-          cy={shardaPt.y}
-          rx="42"
-          ry="24"
-          className="fill-[#FFF1E6] dark:fill-[#351D0E] stroke-[#E86A17]/60"
-          strokeWidth="1"
-        />
-        <text
-          x={shardaPt.x}
-          y={shardaPt.y + 3}
-          textAnchor="middle"
-          className="fill-[#9A3412] dark:fill-[#FDBA74] text-[8px] font-bold"
-        >
-          {lang === 'hi' ? 'माँ शारदा पर्वत' : 'Maa Sharda Hill'}
-        </text>
-
-        <path
-          d={`M ${katniRoadPt.x} 238 L ${centerPt.x} ${centerPt.y} L ${satnaRoadPt.x} 8`}
-          fill="none"
-          className="stroke-white dark:stroke-slate-700"
-          strokeWidth="6.5"
-          strokeLinecap="round"
-        />
-        <path
-          d={`M ${shardaPt.x + 12} ${shardaPt.y - 6} L ${centerPt.x} ${centerPt.y} L ${stationPt.x} ${stationPt.y}`}
-          fill="none"
-          className="stroke-white dark:stroke-slate-700"
-          strokeWidth="4.5"
-          strokeLinecap="round"
-        />
-
-        <path
-          d={`M ${stationPt.x + 25} 10 L ${stationPt.x + 8} ${stationPt.y} L ${stationPt.x - 10} 235`}
-          fill="none"
-          className="stroke-slate-400 dark:stroke-slate-600"
-          strokeWidth="1.8"
-          strokeDasharray="4 4"
-        />
-        <text
-          x={stationPt.x - 6}
-          y={stationPt.y - 10}
-          textAnchor="end"
-          className="fill-slate-600 dark:fill-slate-400 text-[7.5px] font-semibold"
-        >
-          {lang === 'hi' ? 'रेलवे स्टेशन' : 'Railway Stn'}
-        </text>
-
-        <text
-          x={centerPt.x}
-          y={centerPt.y - 10}
-          textAnchor="middle"
-          className="fill-slate-700 dark:fill-slate-300 text-[8px] font-bold"
-        >
-          {lang === 'hi' ? 'घंटाघर चौक' : 'Ghantaghar'}
-        </text>
-
-        {routePath && (
-          <>
+      {/* Vector Overlay (Route Lines & Stop Nodes) */}
+      {(routeSvgPath || (routePoints && routePoints.length > 0)) && (
+        <svg className="absolute inset-0 w-full h-full pointer-events-none z-10">
+          {routeSvgPath && (
             <path
-              d={routePath}
+              d={routeSvgPath}
               fill="none"
-              stroke="#2196F3"
-              className="dark:stroke-[#42A5F5]"
-              strokeWidth="3"
-              strokeDasharray="6 3"
+              stroke="#1976D2"
+              strokeWidth="3.5"
+              strokeDasharray="7 4"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
-            {routePoints?.map((stop, idx) => {
-              const pt = project(stop.lat, stop.lng);
-              return (
-                <g key={idx}>
-                  <circle
-                    cx={pt.x}
-                    cy={pt.y}
-                    r="5"
-                    className="fill-white dark:fill-[#16202C] stroke-[#2196F3] dark:stroke-[#42A5F5]"
-                    strokeWidth="2"
-                  />
-                  <text
-                    x={pt.x}
-                    y={pt.y + 14}
-                    textAnchor="middle"
-                    className="fill-slate-800 dark:fill-slate-200 text-[7.5px] font-semibold"
-                  >
-                    {stop.label}
-                  </text>
-                </g>
-              );
-            })}
-          </>
-        )}
-
-        {pins.map((pin) => {
-          const pt = project(pin.lat, pin.lng);
-          return (
-            <g key={pin.id} onClick={() => onSelectPin?.(pin.id)} className="cursor-pointer">
-              <circle
-                cx={pt.x}
-                cy={pt.y}
-                r={pin.selected ? 8 : 6}
-                className={
-                  pin.selected
-                    ? 'fill-[#D32F2F] stroke-white'
-                    : 'fill-[#009688] dark:fill-[#26A69A] stroke-white dark:stroke-[#16202C]'
-                }
-                strokeWidth="2"
-              />
-              {pin.selected && (
+          )}
+          {routePoints?.map((stop, idx) => {
+            const p = projectScreen(stop.lat, stop.lng);
+            return (
+              <g key={idx} transform={`translate(${p.x}, ${p.y})`}>
+                <circle r="5" fill="#FFFFFF" stroke="#1976D2" strokeWidth="2.5" />
                 <text
-                  x={pt.x}
-                  y={pt.y - 12}
+                  y="15"
                   textAnchor="middle"
-                  className="fill-[#1976D2] dark:fill-white text-[8.5px] font-bold"
+                  className="fill-slate-900 dark:fill-white text-[10px] font-bold"
+                  style={{ paintOrder: 'stroke', stroke: 'rgba(255,255,255,0.85)', strokeWidth: '3px' }}
                 >
-                  {pin.label.slice(0, 26)}
+                  {stop.label}
                 </text>
+              </g>
+            );
+          })}
+        </svg>
+      )}
+
+      {/* Interactive Place Pins */}
+      <div className="absolute inset-0 pointer-events-none z-20">
+        {pins.map((pin) => {
+          const p = projectScreen(pin.lat, pin.lng);
+          if (p.x < -40 || p.x > size.width + 40 || p.y < -40 || p.y > size.height + 40) {
+            return null;
+          }
+          return (
+            <button
+              key={pin.id}
+              type="button"
+              onClick={() => onSelectPin?.(pin.id)}
+              style={{ left: p.x, top: p.y }}
+              className="pointer-events-auto absolute -translate-x-1/2 -translate-y-full flex flex-col items-center group focus-visible:outline-none"
+              title={pin.label}
+            >
+              {pin.selected && (
+                <span className="mb-1 px-2 py-0.5 rounded-md bg-[var(--mnp-surface)] text-[var(--mnp-text)] border border-[var(--mnp-border)] shadow-md text-[10.5px] font-bold whitespace-nowrap max-w-[180px] truncate">
+                  {pin.label}
+                </span>
               )}
-            </g>
+              <span
+                className={`w-7 h-7 rounded-full flex items-center justify-center shadow-md border-2 border-white transition-transform ${
+                  pin.selected
+                    ? 'bg-[#D32F2F] text-white scale-110'
+                    : 'bg-[#009688] text-white hover:scale-110'
+                }`}
+              >
+                <MapPin className="w-3.5 h-3.5" />
+              </span>
+            </button>
           );
         })}
 
-        {vanPt && movingMarker && (
-          <g transform={`translate(${vanPt.x}, ${vanPt.y})`}>
-            <circle r="11" className="fill-[#1E7E34]/20" />
-            <rect
-              x="-9"
-              y="-6"
-              width="18"
-              height="12"
-              rx="2.5"
-              fill="#1E7E34"
-              stroke="#FFFFFF"
-              strokeWidth="1.5"
-            />
-            <text
-              y="-10"
-              textAnchor="middle"
-              className="fill-[#166534] dark:fill-[#6EE7B7] text-[8px] font-bold"
-            >
+        {/* Moving Vehicle Marker */}
+        {movingPt && movingMarker && (
+          <div
+            style={{ left: movingPt.x, top: movingPt.y }}
+            className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center"
+          >
+            <span className="mb-1 px-2 py-0.5 rounded-md bg-[#1B5E20] text-white text-[10px] font-bold shadow-md whitespace-nowrap">
               {movingMarker.label}
-            </text>
-          </g>
+            </span>
+            <span className="w-6 h-6 rounded-full bg-[#2E7D32] border-2 border-white shadow-lg flex items-center justify-center animate-pulse">
+              <span className="w-2.5 h-2.5 rounded-full bg-white" />
+            </span>
+          </div>
         )}
-      </svg>
+      </div>
 
-      <div className="absolute bottom-1.5 right-2 bg-[var(--mnp-surface)]/95 px-2 py-0.5 rounded-[6px] border border-[var(--mnp-border)] text-[10px] font-semibold text-[var(--mnp-text-secondary)]">
-        {lang === 'hi' ? 'मैहर नगर मानचित्र (नमूना)' : 'Maihar Schematic Map (Sample)'}
+      {/* Zoom & Center Controls */}
+      <div className="absolute top-2.5 right-2.5 z-30 flex flex-col gap-1">
+        <button
+          type="button"
+          onClick={() => setZoom((z) => Math.min(18, z + 1))}
+          aria-label="Zoom in"
+          className="w-8 h-8 rounded-lg bg-[var(--mnp-surface)]/95 border border-[var(--mnp-border)] text-[var(--mnp-text)] shadow-sm flex items-center justify-center hover:bg-[var(--mnp-surface-muted)]"
+        >
+          <Plus className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setZoom((z) => Math.max(11, z - 1))}
+          aria-label="Zoom out"
+          className="w-8 h-8 rounded-lg bg-[var(--mnp-surface)]/95 border border-[var(--mnp-border)] text-[var(--mnp-text)] shadow-sm flex items-center justify-center hover:bg-[var(--mnp-surface-muted)]"
+        >
+          <Minus className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setZoom(14);
+            setCenter({ lat: MAIHAR_CENTER.lat, lng: MAIHAR_CENTER.lng });
+          }}
+          aria-label="Re-center Maihar"
+          className="w-8 h-8 rounded-lg bg-[var(--mnp-surface)]/95 border border-[var(--mnp-border)] text-[var(--mnp-primary)] shadow-sm flex items-center justify-center hover:bg-[var(--mnp-surface-muted)]"
+        >
+          <LocateFixed className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Attribution */}
+      <div className="absolute bottom-1.5 right-2 z-30 bg-[var(--mnp-surface)]/90 backdrop-blur-xs px-2 py-0.5 rounded-[6px] border border-[var(--mnp-border)] text-[10px] font-semibold text-[var(--mnp-text-secondary)]">
+        © OpenStreetMap · {lang === 'hi' ? 'मैहर लाइव मानचित्र' : 'Maihar Live Map'}
       </div>
     </div>
   );

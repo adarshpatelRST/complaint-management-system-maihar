@@ -1,0 +1,270 @@
+import crypto from 'crypto';
+import bcrypt from 'bcryptjs';
+import { Router } from 'express';
+import jwt from 'jsonwebtoken';
+import { z } from 'zod';
+import { env } from '../config/env.js';
+import { query } from '../db/pool.js';
+import { AuthPayload, requireAuth, requireCitizen, signAccessToken, signRefreshToken } from '../middleware/auth.js';
+import { sendOtpSms } from '../services/smsService.js';
+
+export const authRoutes = Router();
+
+const sendOtpSchema = z.object({
+  mobile: z.string().regex(/^[6-9]\d{9}$/, 'Valid 10-digit Indian mobile number required'),
+  purpose: z.enum(['citizen_login', 'citizen_register']).default('citizen_login'),
+});
+
+authRoutes.post('/citizen/otp/send', async (req, res) => {
+  const parsed = sendOtpSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid input' });
+    return;
+  }
+
+  const { mobile, purpose } = parsed.data;
+
+  // Rate-limit: max 3 OTPs in last 10 minutes
+  const recent = await query<{ count: string }>(
+    `SELECT COUNT(*)::text AS count FROM otp_sessions
+     WHERE mobile = $1 AND created_at > NOW() - INTERVAL '10 minutes'`,
+    [mobile]
+  );
+  if (Number(recent.rows[0]?.count || '0') >= 3) {
+    res.status(429).json({ error: 'Too many OTP requests. Please wait 10 minutes.' });
+    return;
+  }
+
+  if (purpose === 'citizen_login') {
+    const existing = await query(`SELECT id FROM citizens WHERE mobile = $1 AND deleted_at IS NULL`, [mobile]);
+    if (existing.rowCount === 0) {
+      res.status(404).json({ error: 'Citizen not registered. Please sign up first.' });
+      return;
+    }
+  }
+
+  const otp = String(crypto.randomInt(100000, 999999));
+  const otpHash = await bcrypt.hash(otp, 8);
+
+  await query(
+    `INSERT INTO otp_sessions (mobile, purpose, otp_hash, expires_at)
+     VALUES ($1, $2, $3, NOW() + INTERVAL '5 minutes')`,
+    [mobile, purpose, otpHash]
+  );
+
+  const smsRes = await sendOtpSms(mobile, otp);
+  res.json({
+    ok: true,
+    provider: smsRes.provider,
+    expiresInSeconds: 300,
+    ...(smsRes.devOtp ? { devOtp: smsRes.devOtp } : {}),
+  });
+});
+
+const verifyOtpSchema = z.object({
+  mobile: z.string().regex(/^[6-9]\d{9}$/),
+  otp: z.string().min(4).max(6),
+  name: z.string().min(2).max(120).optional(),
+  wardId: z.number().int().min(1).max(30).optional(),
+});
+
+authRoutes.post('/citizen/otp/verify', async (req, res) => {
+  const parsed = verifyOtpSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid mobile or OTP format' });
+    return;
+  }
+
+  const { mobile, otp, name, wardId } = parsed.data;
+  const sessionRes = await query<{ id: string; otp_hash: string; attempts: number }>(
+    `SELECT id, otp_hash, attempts FROM otp_sessions
+     WHERE mobile = $1 AND verified_at IS NULL AND expires_at > NOW()
+     ORDER BY created_at DESC LIMIT 1`,
+    [mobile]
+  );
+
+  const session = sessionRes.rows[0];
+  if (!session) {
+    res.status(400).json({ error: 'OTP expired or not requested' });
+    return;
+  }
+
+  if (session.attempts >= 5) {
+    res.status(429).json({ error: 'Too many invalid OTP attempts. Request a new OTP.' });
+    return;
+  }
+
+  const matched = await bcrypt.compare(otp, session.otp_hash);
+  if (!matched) {
+    await query(`UPDATE otp_sessions SET attempts = attempts + 1 WHERE id = $1`, [session.id]);
+    res.status(401).json({ error: 'Incorrect OTP' });
+    return;
+  }
+
+  await query(`UPDATE otp_sessions SET verified_at = NOW() WHERE id = $1`, [session.id]);
+
+  let citizenRes = await query<{ id: string; mobile: string; name: string; ward_id: number }>(
+    `SELECT id, mobile, name, ward_id FROM citizens WHERE mobile = $1 AND deleted_at IS NULL`,
+    [mobile]
+  );
+
+  if (citizenRes.rowCount === 0) {
+    if (!name || !wardId) {
+      res.status(400).json({ error: 'Name and wardId are required to complete registration' });
+      return;
+    }
+    citizenRes = await query(
+      `INSERT INTO citizens (mobile, name, ward_id)
+       VALUES ($1, $2, $3)
+       RETURNING id, mobile, name, ward_id`,
+      [mobile, name.trim(), wardId]
+    );
+  }
+
+  const citizen = citizenRes.rows[0];
+  const payload: AuthPayload = {
+    sub: citizen.id,
+    userType: 'citizen',
+    mobile: citizen.mobile,
+    name: citizen.name,
+  };
+
+  res.json({
+    accessToken: signAccessToken(payload),
+    refreshToken: signRefreshToken(payload),
+    citizen: {
+      id: citizen.id,
+      mobile: citizen.mobile,
+      name: citizen.name,
+      ward: citizen.ward_id,
+      isAuthenticated: true,
+    },
+  });
+});
+
+authRoutes.post('/officer/login', async (req, res) => {
+  const schema = z.object({
+    identifier: z.string().min(3),
+    password: z.string().min(4),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Employee ID/mobile and password are required' });
+    return;
+  }
+
+  const { identifier, password } = parsed.data;
+  const cleanedId = identifier.trim().toUpperCase();
+  const cleanedMobile = identifier.replace(/\D/g, '');
+
+  const empRes = await query<{
+    id: string;
+    emp_code: string;
+    name_hi: string;
+    name_en: string;
+    mobile: string;
+    role: AuthPayload['role'];
+    department_id: string;
+    password_hash: string;
+    active: boolean;
+  }>(
+    `SELECT id, emp_code, name_hi, name_en, mobile, role, department_id, password_hash, active
+     FROM employees
+     WHERE UPPER(emp_code) = $1 OR mobile = $2
+     LIMIT 1`,
+    [cleanedId, cleanedMobile]
+  );
+
+  const emp = empRes.rows[0];
+  if (!emp || !emp.active) {
+    res.status(401).json({ error: 'Invalid credentials or inactive employee account' });
+    return;
+  }
+
+  const ok = await bcrypt.compare(password, emp.password_hash);
+  if (!ok) {
+    res.status(401).json({ error: 'Incorrect password' });
+    return;
+  }
+
+  const payload: AuthPayload = {
+    sub: emp.id,
+    userType: 'employee',
+    mobile: emp.mobile,
+    role: emp.role,
+    departmentId: emp.department_id,
+    empCode: emp.emp_code,
+    name: emp.name_en,
+  };
+
+  res.json({
+    accessToken: signAccessToken(payload),
+    refreshToken: signRefreshToken(payload),
+    employee: {
+      id: emp.id,
+      empCode: emp.emp_code,
+      nameHi: emp.name_hi,
+      nameEn: emp.name_en,
+      mobile: emp.mobile,
+      role: emp.role,
+      department: emp.department_id,
+      active: emp.active,
+    },
+  });
+});
+
+authRoutes.post('/refresh', async (req, res) => {
+  const refreshToken = req.body?.refreshToken;
+  if (!refreshToken || typeof refreshToken !== 'string') {
+    res.status(400).json({ error: 'refreshToken is required' });
+    return;
+  }
+  try {
+    const decoded = jwt.verify(refreshToken, env.jwtRefreshSecret) as AuthPayload;
+    const { sub, userType, mobile, role, departmentId, empCode, name } = decoded;
+    const cleanPayload: AuthPayload = { sub, userType, mobile, role, departmentId, empCode, name };
+    res.json({ accessToken: signAccessToken(cleanPayload) });
+  } catch {
+    res.status(401).json({ error: 'Invalid or expired refresh token' });
+  }
+});
+
+authRoutes.get('/citizen/me', requireAuth, requireCitizen, async (req, res) => {
+  const result = await query(
+    `SELECT id, mobile, name, ward_id AS ward, created_at FROM citizens WHERE id = $1 AND deleted_at IS NULL`,
+    [req.auth!.sub]
+  );
+  if (result.rowCount === 0) {
+    res.status(404).json({ error: 'Citizen not found' });
+    return;
+  }
+  res.json({ citizen: { ...result.rows[0], isAuthenticated: true } });
+});
+
+authRoutes.patch('/citizen/me', requireAuth, requireCitizen, async (req, res) => {
+  const schema = z.object({
+    name: z.string().min(2).max(120).optional(),
+    wardId: z.number().int().min(1).max(30).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid profile update payload' });
+    return;
+  }
+
+  const updated = await query(
+    `UPDATE citizens
+     SET name = COALESCE($1, name),
+         ward_id = COALESCE($2, ward_id),
+         updated_at = NOW()
+     WHERE id = $3 AND deleted_at IS NULL
+     RETURNING id, mobile, name, ward_id AS ward`,
+    [parsed.data.name?.trim() || null, parsed.data.wardId || null, req.auth!.sub]
+  );
+  res.json({ citizen: { ...updated.rows[0], isAuthenticated: true } });
+});
+
+authRoutes.delete('/citizen/me', requireAuth, requireCitizen, async (req, res) => {
+  await query(`UPDATE citizens SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1`, [req.auth!.sub]);
+  res.json({ ok: true, message: 'Account scheduled for deletion' });
+});

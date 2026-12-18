@@ -61,7 +61,7 @@ export const TempleView: React.FC = () => {
   };
 
   return (
-    <div className="p-3.5 space-y-4">
+    <div className="p-4 lg:p-6 max-w-5xl mx-auto w-full space-y-4">
       {/* Pilgrim Banner Card */}
       <div className={`${UI.card} p-3.5 flex items-start gap-3`}>
         <span

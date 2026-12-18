@@ -69,7 +69,7 @@ export const BillsView: React.FC = () => {
   };
 
   return (
-    <div className="p-3.5 space-y-3.5">
+    <div className="p-4 lg:p-6 max-w-4xl mx-auto w-full space-y-4">
       {/* Official MP e-Nagarpalika Direct Redirect Banner */}
       <div className="rounded-[16px] p-4 bg-gradient-to-r from-[#1976D2] to-[#0D47A1] text-white shadow-md space-y-3">
         <div className="flex items-center gap-2">

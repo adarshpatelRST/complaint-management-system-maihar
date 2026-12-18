@@ -1,4 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { APP_FLAVOR, resolveInitialAppMode } from '../config/appFlavor';
+import { apiClient, isLiveApiEnabled } from '../services/apiClient';
 import { HELPLINES, SAMPLE_PHOTOS } from '../constants';
 import {
   createSeedComplaints,
@@ -91,7 +93,7 @@ function buildInitialState(): PersistedState {
   return {
     language: 'hi',
     darkMode: false,
-    appMode: 'citizen',
+    appMode: resolveInitialAppMode('citizen'),
     officerRole: null,
     loggedInEmployeeId: null,
     activeStaffId:
@@ -131,6 +133,7 @@ function loadState(): PersistedState {
     return {
       ...fallback,
       ...parsed,
+      appMode: resolveInitialAppMode(parsed.appMode),
       citizen: { ...fallback.citizen, ...(parsed.citizen || {}) },
       citizens:
         Array.isArray(parsed.citizens) && parsed.citizens.length > 0
@@ -326,6 +329,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     root.lang = state.language;
   }, [state.darkMode, state.language]);
 
+  useEffect(() => {
+    if (!isLiveApiEnabled()) return;
+    let cancelled = false;
+    Promise.all([apiClient.getMunicipalWorks(), apiClient.getCityNews()])
+      .then(([worksRes, newsRes]) => {
+        if (cancelled) return;
+        setState((prev) => ({
+          ...prev,
+          achievements: worksRes.works?.length ? worksRes.works : prev.achievements,
+          news: newsRes.news?.length ? newsRes.news : prev.news,
+        }));
+      })
+      .catch(() => {
+        // Keep cached/seeded fallback when offline
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const showToast = (title: string, body?: string, channel: 'SMS' | 'Push' | 'Info' = 'Info') => {
     const id = `toast-${Date.now()}`;
     setToast({ id, title, body, channel });
@@ -379,6 +402,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const setAppMode = (appMode: AppMode) => {
+    if (APP_FLAVOR === 'citizen' && appMode !== 'citizen') return;
+    if (APP_FLAVOR === 'officer' && appMode !== 'officer') return;
     setState((prev) => ({ ...prev, appMode }));
   };
 

@@ -131,13 +131,13 @@ export const ServicesHub: React.FC<ServicesHubProps> = ({ onNavigate, onOpenRepo
     ];
 
   return (
-    <div className="p-4 space-y-4">
+    <div className="p-4 lg:p-6 max-w-7xl mx-auto w-full space-y-6">
       {/* Municipal Services & Tools */}
-      <section className="space-y-2">
+      <section className="space-y-3">
         <h2 className="px-1 text-xs font-bold uppercase tracking-wide text-[var(--mnp-text-muted)]">
           {language === 'hi' ? 'नगर पालिका सेवाएं व सुविधाएं' : 'Municipal Services & Facilities'}
         </h2>
-        <div className="space-y-2.5">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
           {items.map((item) => {
             const Icon = item.icon;
             return (

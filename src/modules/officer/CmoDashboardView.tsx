@@ -202,7 +202,7 @@ export const CmoDashboardView: React.FC<CmoDashboardViewProps> = ({ role = 'cmo'
   };
 
   return (
-    <div className="p-3.5 space-y-4">
+    <div className="p-4 lg:p-6 max-w-7xl mx-auto w-full space-y-4">
       {/* Segmented Switcher: Analytics vs All Requests */}
       <div className="grid grid-cols-2 gap-1 p-1 rounded-[12px] bg-[var(--mnp-surface)] border border-[var(--mnp-border)] shadow-[var(--mnp-shadow-card)]">
         <button
@@ -236,13 +236,13 @@ export const CmoDashboardView: React.FC<CmoDashboardViewProps> = ({ role = 'cmo'
       {activeTab === 'analytics' ? (
         <>
           {/* Top KPI Cards */}
-          <div className="grid grid-cols-3 gap-2 tabular-nums">
-            <div className={`${UI.card} p-3`}>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 tabular-nums">
+            <div className={`${UI.card} p-3.5`}>
               <div className="text-[11px] font-bold text-[var(--mnp-text-muted)]">{t.kpiTotal}</div>
               <div className="text-xl font-bold text-[var(--mnp-primary)] mt-0.5">{stats.total}</div>
             </div>
 
-            <div className={`${UI.card} p-3`}>
+            <div className={`${UI.card} p-3.5`}>
               <div className="text-[11px] font-bold text-[var(--mnp-text-muted)]">
                 {t.kpiPending}
               </div>
@@ -251,23 +251,21 @@ export const CmoDashboardView: React.FC<CmoDashboardViewProps> = ({ role = 'cmo'
               </div>
             </div>
 
-            <div className="rounded-[12px] border border-[#F5B8B8] dark:border-[#7A272D] bg-[var(--mnp-error-bg)] p-3 shadow-[var(--mnp-shadow-card)]">
+            <div className="rounded-[12px] border border-[#F5B8B8] dark:border-[#7A272D] bg-[var(--mnp-error-bg)] p-3.5 shadow-[var(--mnp-shadow-card)]">
               <div className="text-[11px] font-bold text-[var(--mnp-error)]">{t.kpiOverdue}</div>
               <div className="text-xl font-bold text-[var(--mnp-error)] mt-0.5">
                 {stats.overdue}
               </div>
             </div>
-          </div>
 
-          <div className="grid grid-cols-2 gap-2 tabular-nums">
-            <div className={`${UI.card} p-3`}>
+            <div className={`${UI.card} p-3.5`}>
               <div className="text-[11px] font-bold text-[var(--mnp-text-muted)]">{t.kpiSlaPct}</div>
               <div className="text-xl font-bold text-[var(--mnp-success)] mt-0.5">
                 {stats.slaPct}%
               </div>
             </div>
 
-            <div className={`${UI.card} p-3`}>
+            <div className={`${UI.card} p-3.5 col-span-2 sm:col-span-1`}>
               <div className="text-[11px] font-bold text-[var(--mnp-text-muted)]">
                 {t.kpiAvgRating}
               </div>
@@ -517,7 +515,7 @@ export const CmoDashboardView: React.FC<CmoDashboardViewProps> = ({ role = 'cmo'
               </button>
             </div>
           ) : (
-            <div className="space-y-2.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               {filteredRequests.map(({ c, sla, escalation }) => {
                 const cat = CATEGORIES.find((x) => x.id === c.category);
                 return (

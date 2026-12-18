@@ -443,7 +443,7 @@ export const AdminPortalView: React.FC = () => {
     ];
 
   return (
-    <div className="p-3.5 space-y-3.5">
+    <div className="p-4 lg:p-6 max-w-7xl mx-auto w-full space-y-4">
       {/* Horizontal Pill Navigation */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
         {tabs.map((item) => {
@@ -569,7 +569,7 @@ export const AdminPortalView: React.FC = () => {
             </form>
           )}
 
-          <div className="space-y-2.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {employees.map((emp) => {
               const isSelf = loggedInEmployee?.id === emp.id;
               const empDeptCat = CATEGORIES.find((c) => c.id === emp.department);
@@ -950,7 +950,7 @@ export const AdminPortalView: React.FC = () => {
           )}
 
           {/* Works List */}
-          <div className="space-y-2.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 items-start">
             {achievements
               .filter((ach) => {
                 if (!searchWork.trim()) return true;
@@ -1250,7 +1250,7 @@ export const AdminPortalView: React.FC = () => {
           )}
 
           {/* News List */}
-          <div className="space-y-2.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 items-start">
             {news
               .filter((item) => {
                 if (!searchNews.trim()) return true;

@@ -27,6 +27,8 @@ import cleanStreetImg from '../../assets/images/maihar_clean_street_179516838686
 import heritageGardenImg from '../../assets/images/maihar_heritage_garden_1795168386059.jpg';
 import { ICON_CIRCLE_THEMES, UI } from '../../theme/tokens';
 import { E_NAGARPALIKA_PORTAL_URL } from '../../constants';
+import { CAN_SWITCH_PORTAL } from '../../config/appFlavor';
+import { PWAInstallButton } from '../../components/PWAInstallButton';
 import { useApp } from '../../store/AppContext';
 import { PROBLEM_CATEGORIES } from '../../constants/problemCategories';
 
@@ -195,18 +197,31 @@ export const FrontPageView: React.FC<FrontPageViewProps> = ({
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-[var(--mnp-bg)]">
       {/* Clean Azure Top Bar */}
-      <header className="bg-[#2196F3] dark:bg-[#1565C0] text-white px-3.5 h-[56px] flex items-center justify-between gap-2 shrink-0 shadow-[var(--mnp-shadow-header)] z-20">
-        <div className="flex items-center gap-2 min-w-0">
+      <header className="bg-[#2196F3] dark:bg-[#1565C0] text-white px-3.5 lg:px-8 h-[56px] lg:h-[62px] flex items-center justify-between gap-2 shrink-0 shadow-[var(--mnp-shadow-header)] z-20">
+        <div className="flex items-center gap-2.5 min-w-0">
           <div
             aria-hidden="true"
-            className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center shrink-0"
+            className="w-8 h-8 lg:w-9 lg:h-9 rounded-full bg-white/20 flex items-center justify-center shrink-0"
           >
-            <Landmark className="w-4 h-4 text-white" />
+            <Landmark className="w-4 h-4 lg:w-5 lg:h-5 text-white" />
           </div>
-          <h1 className="text-[15.5px] font-bold tracking-tight truncate">{t.appName}</h1>
+          <h1 className="text-[15.5px] lg:text-[18px] font-bold tracking-tight truncate">{t.appName}</h1>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
+          {CAN_SWITCH_PORTAL && (
+            <button
+              type="button"
+              onClick={() => setAppMode('officer')}
+              className="hidden sm:inline-flex min-h-[36px] px-3 rounded-full bg-white/15 hover:bg-white/25 text-xs font-bold items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              <span>{t.officerApp}</span>
+            </button>
+          )}
+          <div className="hidden md:flex items-center">
+            <PWAInstallButton compact />
+          </div>
           <button
             type="button"
             onClick={() => setLanguage(language === 'hi' ? 'en' : 'hi')}
@@ -219,7 +234,7 @@ export const FrontPageView: React.FC<FrontPageViewProps> = ({
             type="button"
             onClick={toggleDarkMode}
             aria-label={darkMode ? t.lightModeLabel : t.darkModeLabel}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-white/15 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full hover:bg-white/15 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
           >
             {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
@@ -227,13 +242,15 @@ export const FrontPageView: React.FC<FrontPageViewProps> = ({
       </header>
 
       {/* Scrollable Front Page Body */}
-      <main className="flex-1 overflow-y-auto phone-scroll p-4 space-y-5">
-        {/* 1. City Photo Carousel */}
-        <section aria-label={t.frontCityTagline} className="space-y-2.5">
+      <main className="flex-1 overflow-y-auto phone-scroll">
+        <div className="max-w-7xl mx-auto w-full p-4 lg:p-6 space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
+            {/* 1. City Photo Carousel */}
+            <section aria-label={t.frontCityTagline} className="space-y-2.5 lg:col-span-7 order-1">
           <div
             onTouchStart={handleTouchStart}
             onTouchEnd={handleTouchEnd}
-            className="relative w-full aspect-[16/10] rounded-[18px] overflow-hidden shadow-md bg-[#1565C0] select-none"
+            className="relative w-full aspect-[16/10] lg:aspect-[16/9] lg:max-h-[400px] rounded-[18px] overflow-hidden shadow-md bg-[#1565C0] select-none"
           >
             {SLIDE_IMAGES.map((src, idx) => {
               const isActive = idx === activeSlide;
@@ -329,19 +346,19 @@ export const FrontPageView: React.FC<FrontPageViewProps> = ({
         </section>
 
         {/* 2. All City Services Showcase */}
-        <section aria-labelledby="front-services-heading" className="space-y-2.5">
+        <section aria-labelledby="front-services-heading" className="space-y-3 lg:col-span-12 order-2 lg:order-3">
           <div className="text-center space-y-0.5 px-1">
             <h2
               id="front-services-heading"
-              className="text-[18px] font-bold text-[var(--mnp-primary)] tracking-tight"
+              className="text-[18px] lg:text-[20px] font-bold text-[var(--mnp-primary)] tracking-tight"
             >
               {t.frontServicesTitle}
             </h2>
-            <p className="text-xs text-[var(--mnp-text-muted)]">{t.frontServicesSub}</p>
+            <p className="text-xs lg:text-sm text-[var(--mnp-text-muted)]">{t.frontServicesSub}</p>
           </div>
 
-          <div className="rounded-[22px] bg-[#2196F3] dark:bg-[#1565C0] p-3.5 shadow-md">
-            <div className="grid grid-cols-3 gap-2.5">
+          <div className="rounded-[22px] bg-[#2196F3] dark:bg-[#1565C0] p-3.5 lg:p-5 shadow-md">
+            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-2.5 lg:gap-3">
               {cityServices.map((service) => {
                 const Icon = service.icon;
                 return (
@@ -366,8 +383,8 @@ export const FrontPageView: React.FC<FrontPageViewProps> = ({
           </div>
         </section>
 
-        {/* 3. Citizen Login & Register Section (Below City Services) */}
-        <section aria-labelledby="front-auth-heading" className={`${UI.card} p-4 space-y-3.5`}>
+        {/* 3. Citizen Login & Register Section (Below City Services on Mobile, Hero Right on Desktop) */}
+        <section aria-labelledby="front-auth-heading" className={`${UI.card} p-4 lg:p-6 space-y-4 lg:col-span-5 order-3 lg:order-2`}>
           <div className="text-center space-y-1">
             <h2
               id="front-auth-heading"
@@ -399,17 +416,20 @@ export const FrontPageView: React.FC<FrontPageViewProps> = ({
             </button>
           </div>
 
-          <div className="pt-2 border-t border-[var(--mnp-border)]">
-            <button
-              type="button"
-              onClick={() => setAppMode('officer')}
-              className="w-full min-h-[44px] rounded-[10px] text-xs font-bold text-[var(--mnp-primary)] hover:bg-[var(--mnp-primary-soft)] flex items-center justify-center gap-1.5 transition-colors"
-            >
-              <ShieldCheck className="w-4 h-4 shrink-0" />
-              <span>{t.switchToEmployeeLogin}</span>
-            </button>
-          </div>
+          {CAN_SWITCH_PORTAL && (
+            <div className="pt-2 border-t border-[var(--mnp-border)]">
+              <button
+                type="button"
+                onClick={() => setAppMode('officer')}
+                className="w-full min-h-[44px] rounded-[10px] text-xs font-bold text-[var(--mnp-primary)] hover:bg-[var(--mnp-primary-soft)] flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>{t.switchToEmployeeLogin}</span>
+              </button>
+            </div>
+          )}
         </section>
+          </div>
 
         {/* Quiet Unboxed Footer Links (About · FAQs · Terms · Privacy) */}
         <footer className="pb-2 pt-0.5 text-center space-y-1.5">
@@ -477,6 +497,7 @@ export const FrontPageView: React.FC<FrontPageViewProps> = ({
           </nav>
           <p className="text-[11px] text-[var(--mnp-text-muted)]">{t.appVersionNote}</p>
         </footer>
+        </div>
       </main>
     </div>
   );

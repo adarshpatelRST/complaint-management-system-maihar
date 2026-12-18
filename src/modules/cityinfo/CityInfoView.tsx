@@ -53,7 +53,7 @@ export const CityInfoView: React.FC = () => {
   ];
 
   return (
-    <div className="p-3.5 space-y-3.5">
+    <div className="p-4 lg:p-6 max-w-5xl mx-auto w-full space-y-4">
       {/* Choice Chips Sub-tabs */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
         {tabs.map((item) => {

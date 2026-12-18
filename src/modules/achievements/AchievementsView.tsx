@@ -92,7 +92,7 @@ export const AchievementsView: React.FC = () => {
   };
 
   return (
-    <div className="p-4 space-y-4">
+    <div className="p-4 lg:p-6 max-w-7xl mx-auto w-full space-y-5">
       {/* Hero Achievement Header Banner */}
       <div className="rounded-2xl p-4 bg-gradient-to-br from-amber-600 via-orange-600 to-amber-700 text-white shadow-md relative overflow-hidden">
         <div className="relative z-10 space-y-2">
@@ -126,7 +126,7 @@ export const AchievementsView: React.FC = () => {
           <span className="text-[10px] text-muted font-medium">2024 – 2026</span>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 text-center">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-center">
           <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50">
             <div className="text-base font-black text-emerald-700 dark:text-emerald-300">13 विकास कार्य</div>
             <div className="text-[10px] text-emerald-800 dark:text-emerald-400 font-medium">
@@ -173,7 +173,7 @@ export const AchievementsView: React.FC = () => {
       </div>
 
       {/* Achievement Cards List */}
-      <div className="space-y-3.5">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start">
         {filteredAchievements.map((item) => {
           const isExpanded = expandedId === item.id;
           const currentTab = activePhotoTab[item.id] || 'after';

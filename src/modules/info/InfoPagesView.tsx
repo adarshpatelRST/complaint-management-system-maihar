@@ -24,7 +24,7 @@ export const InfoPagesView: React.FC<InfoPagesViewProps> = ({ page }) => {
 
   if (page === 'about') {
     return (
-      <div className="p-4 space-y-4">
+      <div className="p-4 lg:p-6 max-w-4xl mx-auto w-full space-y-4">
         <div className={`${UI.card} p-5 space-y-4`}>
           <div className="flex items-center gap-2.5">
             <span className="w-9 h-9 rounded-full bg-[var(--mnp-primary)] text-white flex items-center justify-center shrink-0">
@@ -80,7 +80,7 @@ export const InfoPagesView: React.FC<InfoPagesViewProps> = ({ page }) => {
 
   if (page === 'faq') {
     return (
-      <div className="p-4 space-y-3.5">
+      <div className="p-4 lg:p-6 max-w-4xl mx-auto w-full space-y-3.5">
         <div className={`${UI.card} p-5 space-y-4`}>
           <div className="flex items-center gap-2.5">
             <span className="w-9 h-9 rounded-full bg-[var(--mnp-primary)] text-white flex items-center justify-center shrink-0">
@@ -130,7 +130,7 @@ export const InfoPagesView: React.FC<InfoPagesViewProps> = ({ page }) => {
 
   if (page === 'terms') {
     return (
-      <div className="p-4 space-y-4">
+      <div className="p-4 lg:p-6 max-w-4xl mx-auto w-full space-y-4">
         <div className={`${UI.card} p-5 space-y-4`}>
           <div className="flex items-center gap-2.5">
             <span className="w-9 h-9 rounded-full bg-[var(--mnp-primary)] text-white flex items-center justify-center shrink-0">
@@ -162,7 +162,7 @@ export const InfoPagesView: React.FC<InfoPagesViewProps> = ({ page }) => {
   }
 
   return (
-    <div className="p-4 space-y-4">
+    <div className="p-4 lg:p-6 max-w-4xl mx-auto w-full space-y-4">
       <div className={`${UI.card} p-5 space-y-4`}>
         <div className="flex items-center gap-2.5">
           <span className="w-9 h-9 rounded-full bg-[var(--mnp-primary)] text-white flex items-center justify-center shrink-0">

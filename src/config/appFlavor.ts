@@ -1,0 +1,40 @@
+import { AppMode } from '../types';
+
+export type AppFlavor = 'citizen' | 'officer' | 'all';
+
+const rawFlavor = (import.meta.env.VITE_APP_FLAVOR as string | undefined)?.toLowerCase();
+
+export const APP_FLAVOR: AppFlavor =
+  rawFlavor === 'citizen' || rawFlavor === 'officer' ? rawFlavor : 'all';
+
+export const CAN_SWITCH_PORTAL = APP_FLAVOR === 'all';
+
+export const API_CONFIG = {
+  baseUrl: (import.meta.env.VITE_API_BASE_URL as string | undefined) || '',
+  mapTileUrl:
+    (import.meta.env.VITE_OSM_TILE_URL as string | undefined) ||
+    'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  nominatimUrl:
+    (import.meta.env.VITE_NOMINATIM_URL as string | undefined) ||
+    'https://nominatim.openstreetmap.org',
+};
+
+export function resolveInitialAppMode(persistedMode?: AppMode): AppMode {
+  if (APP_FLAVOR === 'citizen') return 'citizen';
+  if (APP_FLAVOR === 'officer') return 'officer';
+
+  if (typeof window !== 'undefined') {
+    const path = window.location.pathname.toLowerCase();
+    const params = new URLSearchParams(window.location.search);
+    const portalParam = params.get('portal')?.toLowerCase();
+
+    if (portalParam === 'officer' || path.endsWith('/officer') || path.includes('/officer/')) {
+      return 'officer';
+    }
+    if (portalParam === 'citizen') {
+      return 'citizen';
+    }
+  }
+
+  return persistedMode || 'citizen';
+}

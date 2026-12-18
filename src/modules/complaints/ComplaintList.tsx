@@ -57,7 +57,7 @@ export const ComplaintList: React.FC<ComplaintListProps> = ({
   ];
 
   return (
-    <div className="p-4 space-y-3.5">
+    <div className="p-4 lg:p-6 max-w-6xl mx-auto w-full space-y-4">
       {/* Privacy Banner - Only User's Own Complaints */}
       <div className="rounded-[12px] bg-[var(--mnp-primary-soft)] border border-[var(--mnp-primary)]/20 p-2.5 flex items-center justify-between gap-2 shadow-xs">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -138,7 +138,7 @@ export const ComplaintList: React.FC<ComplaintListProps> = ({
           </div>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {filtered.map((c) => {
             const cat = CATEGORIES.find((x) => x.id === c.category);
             const sla = getSlaInfo(c.createdAt, c.category, c.status);

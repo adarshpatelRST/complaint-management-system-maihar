@@ -15,6 +15,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { CATEGORIES } from '../../constants';
+import { CAN_SWITCH_PORTAL } from '../../config/appFlavor';
 import { TopBar } from '../../components/TopBar';
 import { UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
@@ -151,9 +152,10 @@ export const OfficerApp: React.FC = () => {
 
       <main className="flex-1 overflow-y-auto phone-scroll bg-[var(--mnp-bg)]">
         {!isAuthenticated ? (
-          <div className="p-4 space-y-5">
+          <div className="p-4 lg:p-8 max-w-6xl mx-auto w-full">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Clean Airy Employee Login Card */}
-            <form onSubmit={handleLoginSubmit} className={`${UI.card} p-5 space-y-4`}>
+            <form onSubmit={handleLoginSubmit} className={`${UI.card} p-5 space-y-4 lg:col-span-5 lg:sticky lg:top-4`}>
               <div className="text-center space-y-2">
                 <div className="w-14 h-14 mx-auto rounded-full bg-[var(--mnp-primary-soft)] text-[var(--mnp-primary)] flex items-center justify-center">
                   <ShieldCheck className="w-7 h-7" />
@@ -218,7 +220,7 @@ export const OfficerApp: React.FC = () => {
             </form>
 
             {/* Quick Demo Login Grouped by Access Scope */}
-            <div className="space-y-4">
+            <div className="space-y-4 lg:col-span-7">
               <div className="px-1">
                 <h3 className={UI.sectionTitle}>{t.empQuickFillTitle}</h3>
                 <p className={UI.mutedText}>{t.empDemoHint}</p>
@@ -367,14 +369,19 @@ export const OfficerApp: React.FC = () => {
                 </div>
               </section>
             </div>
+            </div>
 
-            <button
-              type="button"
-              onClick={() => setAppMode('citizen')}
-              className={`${UI.btnOutline} w-full text-xs`}
-            >
-              {t.switchToCitizenLogin}
-            </button>
+            {CAN_SWITCH_PORTAL && (
+              <div className="mt-5 max-w-md mx-auto">
+                <button
+                  type="button"
+                  onClick={() => setAppMode('citizen')}
+                  className={`${UI.btnOutline} w-full text-xs`}
+                >
+                  {t.switchToCitizenLogin}
+                </button>
+              </div>
+            )}
           </div>
         ) : officerRole === 'field_staff' ? (
           <FieldStaffView />

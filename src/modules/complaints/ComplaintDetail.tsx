@@ -83,7 +83,7 @@ export const ComplaintDetail: React.FC<ComplaintDetailProps> = ({ complaintId, o
   };
 
   return (
-    <div className="p-3.5 space-y-3.5">
+    <div className="p-4 lg:p-6 max-w-4xl mx-auto w-full space-y-4">
       {/* Header Summary Card */}
       <div className={`${UI.card} p-4 space-y-3`}>
         <div className="flex items-start justify-between gap-2">

@@ -298,7 +298,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     ];
 
   return (
-    <div className="p-4 space-y-5">
+    <div className="p-4 lg:p-6 max-w-7xl mx-auto w-full space-y-6">
       {/* Clean Minimal Citizen Greeting Row */}
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
@@ -323,7 +323,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
-          className="relative w-full aspect-[16/10] rounded-[18px] overflow-hidden shadow-md bg-[#1565C0] select-none"
+          className="relative w-full aspect-[16/10] md:aspect-[21/9] lg:max-h-[360px] rounded-[18px] overflow-hidden shadow-md bg-[#1565C0] select-none"
         >
           {SLIDE_IMAGES.map((src, idx) => {
             const isActive = idx === activeSlide;
@@ -427,8 +427,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
           {language === 'hi' ? 'मैहर नगर सेवाएं' : 'Maihar Services'}
         </h2>
 
-        <div className="rounded-[24px] bg-[#2196F3] dark:bg-[#1565C0] p-3.5 shadow-md">
-          <div className="grid grid-cols-3 gap-2.5">
+        <div className="rounded-[24px] bg-[#2196F3] dark:bg-[#1565C0] p-3.5 lg:p-5 shadow-md">
+          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2.5 lg:gap-3">
             {serviceTiles.map((tile) => {
               const Icon = tile.icon;
               return (
@@ -477,8 +477,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </button>
         </div>
 
-        <div className={`${UI.card} p-3`}>
-          <div className="grid grid-cols-4 gap-2.5">
+        <div className={`${UI.card} p-3 lg:p-4`}>
+          <div className="grid grid-cols-4 md:grid-cols-8 gap-2.5">
             {nearMeTiles.map((item) => {
               const Icon = item.icon;
               return (
@@ -531,7 +531,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </button>
           </div>
         ) : (
-          <div className="space-y-2.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {myActiveComplaints.map((c) => {
               const cat = CATEGORIES.find((x) => x.id === c.category);
               const sla = getSlaInfo(c.createdAt, c.category, c.status);
@@ -606,7 +606,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </button>
         </div>
 
-        <div className="space-y-2.5">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {achievements.slice(0, 3).map((ach) => {
             const displayPhoto = ach.photoAfter || ach.photo || ach.photoBefore;
             return (
@@ -694,7 +694,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </button>
         </div>
 
-        <div className="space-y-2">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {notices.slice(0, 3).map((n) => (
             <button
               key={n.id}
@@ -722,7 +722,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </section>
       {/* Clean Quick Links: About Us, FAQs, Terms of Use, Privacy Policy */}
       <section aria-label={t.infoAndLegalSection} className="pt-1 pb-2">
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
           {(
             [
               { screen: 'about' as const, label: t.aboutTitle },

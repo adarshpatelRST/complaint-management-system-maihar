@@ -122,7 +122,7 @@ export const FieldStaffView: React.FC = () => {
       selectedComplaint.status === 'Reopened';
 
     return (
-      <div className="p-3.5 space-y-3.5">
+      <div className="p-4 lg:p-6 max-w-4xl mx-auto w-full space-y-4">
         <button
           type="button"
           onClick={() => {
@@ -283,7 +283,7 @@ export const FieldStaffView: React.FC = () => {
   }
 
   return (
-    <div className="p-3.5 space-y-3.5">
+    <div className="p-4 lg:p-6 max-w-7xl mx-auto w-full space-y-4">
       {/* Logged-in Field Staff Identity & Department Card */}
       <div className={`${UI.card} p-3.5 space-y-2`}>
         <div className="flex items-start justify-between gap-2">
@@ -316,7 +316,7 @@ export const FieldStaffView: React.FC = () => {
           <p className={UI.mutedText}>{t.noAssignedTasksHint}</p>
         </div>
       ) : (
-        <div className="space-y-2.5">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
           {myTasks.map(({ complaint, sla }) => {
             const cat = CATEGORIES.find((c) => c.id === complaint.category);
             return (

@@ -1,0 +1,283 @@
+-- =============================================================================
+-- Maihar Nagar Palika Seva - Production PostgreSQL Schema (AWS RDS PostgreSQL 16+)
+-- Aligned 1:1 with frontend TypeScript domain types in src/types/index.ts
+-- =============================================================================
+
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+
+-- -----------------------------------------------------------------------------
+-- 1. MASTER TABLES: WARDS & COMPLAINT CATEGORIES
+-- -----------------------------------------------------------------------------
+CREATE TABLE wards (
+  id INTEGER PRIMARY KEY,
+  name_hi TEXT NOT NULL,
+  name_en TEXT NOT NULL,
+  center_lat DOUBLE PRECISION NOT NULL,
+  center_lng DOUBLE PRECISION NOT NULL,
+  councillor_name_hi TEXT,
+  councillor_name_en TEXT,
+  councillor_phone TEXT,
+  supervisor_name_hi TEXT,
+  supervisor_name_en TEXT,
+  supervisor_phone TEXT,
+  active BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+CREATE TABLE complaint_categories (
+  id TEXT PRIMARY KEY, -- water, handpump, streetlight, sanitation, roads, drainage, cattle, other, app_issue
+  sla_hours INTEGER NOT NULL,
+  label_hi TEXT NOT NULL,
+  label_en TEXT NOT NULL,
+  dept_hi TEXT NOT NULL,
+  dept_en TEXT NOT NULL,
+  active BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+-- -----------------------------------------------------------------------------
+-- 2. CITIZENS & OTP SESSIONS
+-- -----------------------------------------------------------------------------
+CREATE TABLE citizens (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  mobile VARCHAR(10) UNIQUE NOT NULL,
+  name TEXT NOT NULL,
+  ward_id INTEGER NOT NULL REFERENCES wards(id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  deleted_at TIMESTAMPTZ -- soft delete for Play Store / App Store account deletion compliance
+);
+
+CREATE TABLE otp_sessions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  mobile VARCHAR(10) NOT NULL,
+  purpose TEXT NOT NULL CHECK (purpose IN ('citizen_login', 'citizen_register', 'officer_reset')),
+  otp_hash TEXT NOT NULL,
+  attempts SMALLINT NOT NULL DEFAULT 0,
+  expires_at TIMESTAMPTZ NOT NULL,
+  verified_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_otp_sessions_mobile_created ON otp_sessions (mobile, created_at DESC);
+
+-- -----------------------------------------------------------------------------
+-- 3. EMPLOYEES (OFFICERS, FIELD STAFF, CMO, MAYOR, ADMIN)
+-- -----------------------------------------------------------------------------
+CREATE TABLE employees (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  emp_code VARCHAR(32) UNIQUE NOT NULL,
+  name_hi TEXT NOT NULL,
+  name_en TEXT NOT NULL,
+  mobile VARCHAR(10) UNIQUE NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('field_staff', 'dept_officer', 'cmo', 'mayor', 'admin')),
+  department_id TEXT NOT NULL, -- 'all' or complaint_categories.id
+  password_hash TEXT NOT NULL, -- argon2 / bcrypt hash (replaces demo PIN)
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- -----------------------------------------------------------------------------
+-- 4. COMPLAINTS & TIMELINE HISTORY
+-- -----------------------------------------------------------------------------
+CREATE TABLE complaints (
+  id TEXT PRIMARY KEY, -- Format: MHR-YYYY-XXXX
+  citizen_id UUID NOT NULL REFERENCES citizens(id),
+  citizen_mobile VARCHAR(10) NOT NULL,
+  citizen_name TEXT NOT NULL,
+  ward_id INTEGER NOT NULL REFERENCES wards(id),
+  category_id TEXT NOT NULL REFERENCES complaint_categories(id),
+  landmark TEXT NOT NULL,
+  lat DOUBLE PRECISION NOT NULL,
+  lng DOUBLE PRECISION NOT NULL,
+  description TEXT,
+  before_photo_url TEXT, -- S3 object key / CloudFront URL
+  after_photo_url TEXT,  -- S3 object key / CloudFront URL
+  status TEXT NOT NULL CHECK (status IN ('Registered', 'Assigned', 'In progress', 'Resolved', 'Closed', 'Reopened')),
+  assigned_to UUID REFERENCES employees(id),
+  rating SMALLINT CHECK (rating BETWEEN 1 AND 5),
+  feedback_comment TEXT,
+  reopen_count SMALLINT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  resolved_at TIMESTAMPTZ,
+  closed_at TIMESTAMPTZ
+);
+CREATE INDEX idx_complaints_citizen_mobile ON complaints (citizen_mobile, created_at DESC);
+CREATE INDEX idx_complaints_category_status ON complaints (category_id, status);
+CREATE INDEX idx_complaints_assigned_to ON complaints (assigned_to, status);
+
+CREATE TABLE complaint_history (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  complaint_id TEXT NOT NULL REFERENCES complaints(id) ON DELETE CASCADE,
+  status TEXT NOT NULL,
+  note TEXT NOT NULL,
+  actor_name TEXT NOT NULL,
+  actor_employee_id UUID REFERENCES employees(id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_complaint_history_cid ON complaint_history (complaint_id, created_at ASC);
+
+-- -----------------------------------------------------------------------------
+-- 5. WATER TANKER & JCB BOOKINGS
+-- -----------------------------------------------------------------------------
+CREATE TABLE water_tanker_bookings (
+  id TEXT PRIMARY KEY, -- Format: TNK-YYYY-XXXX
+  citizen_id UUID NOT NULL REFERENCES citizens(id),
+  citizen_mobile VARCHAR(10) NOT NULL,
+  citizen_name TEXT NOT NULL,
+  ward_id INTEGER NOT NULL REFERENCES wards(id),
+  address TEXT NOT NULL,
+  lat DOUBLE PRECISION NOT NULL,
+  lng DOUBLE PRECISION NOT NULL,
+  capacity_liters INTEGER NOT NULL CHECK (capacity_liters IN (3000, 5000, 10000)),
+  purpose TEXT NOT NULL,
+  preferred_date DATE NOT NULL,
+  preferred_slot TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('Requested', 'Approved', 'Dispatched', 'Delivered', 'Cancelled')),
+  assigned_driver_name TEXT,
+  vehicle_number TEXT,
+  notes TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_tanker_citizen_mobile ON water_tanker_bookings (citizen_mobile, created_at DESC);
+
+CREATE TABLE jcb_bookings (
+  id TEXT PRIMARY KEY, -- Format: JCB-YYYY-XXXX
+  citizen_id UUID NOT NULL REFERENCES citizens(id),
+  citizen_mobile VARCHAR(10) NOT NULL,
+  citizen_name TEXT NOT NULL,
+  ward_id INTEGER NOT NULL REFERENCES wards(id),
+  address TEXT NOT NULL,
+  lat DOUBLE PRECISION NOT NULL,
+  lng DOUBLE PRECISION NOT NULL,
+  work_type TEXT NOT NULL,
+  duration_hours INTEGER NOT NULL CHECK (duration_hours > 0),
+  preferred_date DATE NOT NULL,
+  description TEXT,
+  status TEXT NOT NULL CHECK (status IN ('Requested', 'Approved', 'Dispatched', 'Completed', 'Cancelled')),
+  assigned_operator_name TEXT,
+  vehicle_number TEXT,
+  notes TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_jcb_citizen_mobile ON jcb_bookings (citizen_mobile, created_at DESC);
+
+-- -----------------------------------------------------------------------------
+-- 6. MUNICIPAL WORKS, NEWS, NOTICES & PUBLIC INFO
+-- -----------------------------------------------------------------------------
+CREATE TABLE municipal_works (
+  id TEXT PRIMARY KEY,
+  title_hi TEXT NOT NULL,
+  title_en TEXT NOT NULL,
+  category TEXT NOT NULL CHECK (category IN ('roads', 'sanitation', 'water', 'pilgrim', 'beautification', 'energy')),
+  category_label_hi TEXT NOT NULL,
+  category_label_en TEXT NOT NULL,
+  description_hi TEXT NOT NULL,
+  description_en TEXT NOT NULL,
+  completion_date TEXT NOT NULL,
+  ward_id INTEGER REFERENCES wards(id),
+  ward_name_hi TEXT,
+  ward_name_en TEXT,
+  budget TEXT,
+  key_metric_value TEXT,
+  key_metric_label_hi TEXT,
+  key_metric_label_en TEXT,
+  photo_before_url TEXT,
+  photo_after_url TEXT,
+  photo_url TEXT,
+  status_badge_hi TEXT NOT NULL,
+  status_badge_en TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE news_articles (
+  id TEXT PRIMARY KEY,
+  title_hi TEXT NOT NULL,
+  title_en TEXT NOT NULL,
+  category TEXT NOT NULL CHECK (category IN ('announcement', 'sanitation', 'water', 'temple', 'civic')),
+  category_label_hi TEXT NOT NULL,
+  category_label_en TEXT NOT NULL,
+  published_date DATE NOT NULL,
+  time_hi TEXT NOT NULL,
+  time_en TEXT NOT NULL,
+  is_today BOOLEAN NOT NULL DEFAULT FALSE,
+  is_breaking BOOLEAN NOT NULL DEFAULT FALSE,
+  summary_hi TEXT NOT NULL,
+  summary_en TEXT NOT NULL,
+  content_hi TEXT NOT NULL,
+  content_en TEXT NOT NULL,
+  source_dept_hi TEXT NOT NULL,
+  source_dept_en TEXT NOT NULL,
+  photo_url TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE notices (
+  id TEXT PRIMARY KEY,
+  title_hi TEXT NOT NULL,
+  title_en TEXT NOT NULL,
+  body_hi TEXT NOT NULL,
+  body_en TEXT NOT NULL,
+  notice_date DATE NOT NULL,
+  department_hi TEXT NOT NULL,
+  department_en TEXT NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('general', 'navratri', 'tender', 'water')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE temple_live_feed (
+  id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  crowd_level TEXT NOT NULL CHECK (crowd_level IN ('low', 'moderate', 'high')),
+  wait_time_minutes INTEGER NOT NULL,
+  ropeway_status TEXT NOT NULL CHECK (ropeway_status IN ('running', 'paused', 'closed')),
+  ropeway_note_hi TEXT NOT NULL,
+  ropeway_note_en TEXT NOT NULL,
+  stairs_note_hi TEXT NOT NULL,
+  stairs_note_en TEXT NOT NULL,
+  aarti_timings_json JSONB NOT NULL,
+  facilities_json JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- -----------------------------------------------------------------------------
+-- 7. NOTIFICATIONS & PUSH DEVICE TOKENS (FCM / APNs)
+-- -----------------------------------------------------------------------------
+CREATE TABLE device_push_tokens (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_type TEXT NOT NULL CHECK (user_type IN ('citizen', 'employee')),
+  user_id UUID NOT NULL,
+  platform TEXT NOT NULL CHECK (platform IN ('android', 'ios', 'web')),
+  app_flavor TEXT NOT NULL CHECK (app_flavor IN ('citizen', 'officer')),
+  token TEXT NOT NULL UNIQUE,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE notifications (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  target_mobile VARCHAR(10),
+  target_employee_id UUID REFERENCES employees(id),
+  complaint_id TEXT REFERENCES complaints(id),
+  title_hi TEXT NOT NULL,
+  title_en TEXT NOT NULL,
+  body_hi TEXT NOT NULL,
+  body_en TEXT NOT NULL,
+  channel TEXT NOT NULL CHECK (channel IN ('SMS', 'Push', 'Info')),
+  is_read BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_notifications_mobile ON notifications (target_mobile, created_at DESC);
+
+CREATE TABLE audit_logs (
+  id BIGSERIAL PRIMARY KEY,
+  actor_type TEXT NOT NULL,
+  actor_id UUID,
+  action TEXT NOT NULL,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT NOT NULL,
+  meta_json JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

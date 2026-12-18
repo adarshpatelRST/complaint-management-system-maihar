@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { BottomNav } from './components/BottomNav';
+import { CitizenDesktopSidebar } from './components/CitizenDesktopSidebar';
 import { NotificationToast } from './components/NotificationToast';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PhoneShell } from './components/PhoneShell';
@@ -70,10 +71,14 @@ const CitizenShell: React.FC = () => {
 
     if (guestView === 'login' || guestView === 'register') {
       return (
-        <OnboardingView
-          initialTab={guestView}
-          onBack={() => setGuestView('front')}
-        />
+        <div className="flex-1 flex flex-col min-h-0 overflow-y-auto phone-scroll bg-[var(--mnp-bg)]">
+          <div className="w-full max-w-md mx-auto flex-1 flex flex-col">
+            <OnboardingView
+              initialTab={guestView}
+              onBack={() => setGuestView('front')}
+            />
+          </div>
+        </div>
       );
     }
 
@@ -222,7 +227,18 @@ const CitizenShell: React.FC = () => {
         }
       />
 
-      <main className="flex-1 overflow-y-auto phone-scroll bg-[var(--mnp-bg)]">
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        <CitizenDesktopSidebar
+          activeScreen={screen}
+          activeTab={activeTab}
+          onNavigate={navigate}
+          onSelectTab={(tab) => {
+            setPreviousScreen(screen);
+            setScreen(tab);
+          }}
+        />
+
+        <main className="flex-1 overflow-y-auto phone-scroll bg-[var(--mnp-bg)]">
         {screen === 'home' && (
           <HomeView
             onNavigate={navigate}
@@ -294,7 +310,8 @@ const CitizenShell: React.FC = () => {
         {screen === 'news' && <NewsView />}
         {screen === 'tanker_booking' && <WaterTankerBookingView onBack={handleBack} />}
         {screen === 'jcb_booking' && <JcbBookingView onBack={handleBack} />}
-      </main>
+        </main>
+      </div>
 
       <BottomNav
         activeTab={activeTab}

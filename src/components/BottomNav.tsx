@@ -26,7 +26,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onSelectTab }) 
   return (
     <nav
       aria-label="Primary navigation"
-      className="bg-[#2196F3] dark:bg-[#1565C0] shadow-[var(--mnp-shadow-nav)] grid grid-cols-5 shrink-0 z-20 px-1 py-1"
+      className="lg:hidden safe-bottom bg-[#2196F3] dark:bg-[#1565C0] shadow-[var(--mnp-shadow-nav)] grid grid-cols-5 shrink-0 z-20 px-1 py-1"
     >
       {items.map((item) => {
         const Icon = item.icon;

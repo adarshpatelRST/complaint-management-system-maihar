@@ -85,7 +85,7 @@ export const DeptOfficerView: React.FC = () => {
   };
 
   return (
-    <div className="p-3.5 space-y-3.5">
+    <div className="p-4 lg:p-6 max-w-7xl mx-auto w-full space-y-4">
       {/* Department Scope Header Card */}
       <div className={`${UI.card} p-3.5 space-y-2`}>
         <div className="flex items-start justify-between gap-2">
@@ -210,7 +210,7 @@ export const DeptOfficerView: React.FC = () => {
           )}
         </div>
       ) : (
-        <div className="space-y-2.5">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 items-start">
           {filtered.map(({ c, sla, escalation }) => {
             const cat = CATEGORIES.find((x) => x.id === c.category);
             const staff = employees.find((s) => s.id === c.assignedTo);

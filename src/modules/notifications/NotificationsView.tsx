@@ -35,7 +35,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
   const hasUnread = visibleNotifications.some((n) => !n.read);
 
   return (
-    <div className="p-3.5 space-y-3.5">
+    <div className="p-4 lg:p-6 max-w-4xl mx-auto w-full space-y-3.5">
       <div className="flex items-center justify-between gap-2">
         <p className={UI.mutedText}>{t.simulatedSmsPushNote}</p>
         {hasUnread && (

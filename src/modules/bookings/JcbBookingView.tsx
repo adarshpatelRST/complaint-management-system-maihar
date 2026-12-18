@@ -262,7 +262,7 @@ export const JcbBookingView: React.FC<JcbBookingViewProps> = ({ onBack }) => {
   }
 
   return (
-    <div className="p-4 space-y-4">
+    <div className="p-4 lg:p-6 max-w-3xl mx-auto w-full space-y-4">
       {/* Tab Switcher: New Booking vs My Bookings */}
       <div className="grid grid-cols-2 p-1 bg-[var(--mnp-surface-muted)] rounded-[12px] border border-[var(--mnp-border)]">
         <button

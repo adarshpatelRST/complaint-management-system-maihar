@@ -94,7 +94,7 @@ export const NewsView: React.FC = () => {
   };
 
   return (
-    <div className="p-4 space-y-4">
+    <div className="p-4 lg:p-6 max-w-7xl mx-auto w-full space-y-5">
       {/* Live Bulletin Banner */}
       <div className="bg-gradient-to-r from-blue-700 via-indigo-700 to-sky-700 rounded-2xl p-4 text-white shadow-md relative overflow-hidden">
         <div className="relative z-10 space-y-2">
@@ -187,7 +187,7 @@ export const NewsView: React.FC = () => {
       </div>
 
       {/* News List */}
-      <div className="space-y-3">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {filteredNews.map((item) => (
           <article
             key={item.id}

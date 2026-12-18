@@ -109,7 +109,7 @@ export const OfficerComplaintDetail: React.FC<OfficerComplaintDetailProps> = ({
   };
 
   return (
-    <div className="p-3.5 space-y-3.5">
+    <div className="p-4 lg:p-6 max-w-4xl mx-auto w-full space-y-4">
       <button
         type="button"
         onClick={onBack}

@@ -1,3 +1,4 @@
+import { API_CONFIG } from '../config/appFlavor';
 import { MAIHAR_CENTER, WARDS } from '../constants';
 import { Language } from '../types';
 import { haversineKm } from './format';
@@ -45,8 +46,35 @@ export async function reverseGeocode(
   let resolvedPostcode = '';
   let resolvedFullAddress = '';
 
+  // Tier 0: Try AWS Backend Cached OSM Nominatim Proxy when VITE_API_BASE_URL is configured
+  if (API_CONFIG.baseUrl) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 3500);
+      const base = API_CONFIG.baseUrl.replace(/\/$/, '');
+      const res = await fetch(`${base}/public/geocode/reverse?lat=${lat}&lng=${lng}`, {
+        signal: ctrl.signal,
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        const data = await res.json();
+        const r = data?.result;
+        if (r?.display_name) {
+          resolvedFullAddress = r.display_name;
+          resolvedCity = r.address?.city || r.address?.town || r.address?.village || '';
+          resolvedState = r.address?.state || '';
+          resolvedPostcode = r.address?.postcode || '';
+          resolvedStreet =
+            r.address?.road || r.address?.suburb || r.address?.neighbourhood || resolvedCity;
+        }
+      }
+    } catch {
+      // Fall back to direct free client geocoders
+    }
+  }
+
   // Tier 1: Try Photon API (Free OpenStreetMap-based reverse geocoder with CORS and no auth key)
-  try {
+  if (!resolvedFullAddress) try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 3500);
     const res = await fetch(

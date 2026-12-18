@@ -219,7 +219,7 @@ export const ReportFlow: React.FC<ReportFlowProps> = ({
   const hasGps = gpsStatus === 'live' && lat !== undefined && lng !== undefined;
 
   return (
-    <div className="p-3.5 space-y-4 max-w-lg mx-auto">
+    <div className="p-4 lg:p-6 space-y-4 max-w-3xl mx-auto w-full">
       {/* Form Introduction Header */}
       <div className={`${UI.card} p-4 space-y-1.5 border-l-4 border-l-[var(--mnp-primary)]`}>
         <h2 className="text-base font-bold text-[var(--mnp-text)]">

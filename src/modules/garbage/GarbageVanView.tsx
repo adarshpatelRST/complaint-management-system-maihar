@@ -113,7 +113,7 @@ export const GarbageVanView: React.FC = () => {
   };
 
   return (
-    <div className="p-3.5 space-y-3.5">
+    <div className="p-4 lg:p-6 max-w-5xl mx-auto w-full space-y-4">
       {/* Ward Selector Card */}
       <div className={`${UI.card} p-3.5 space-y-1.5`}>
         <div className="flex items-center justify-between">

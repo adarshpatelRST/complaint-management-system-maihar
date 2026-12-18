@@ -58,7 +58,7 @@ export const NearbyView: React.FC<NearbyViewProps> = ({ initialCategory = 'hospi
   const activeTypeObj = PLACE_TYPES.find((pt) => pt.id === selectedType);
 
   return (
-    <div className="p-4 space-y-3.5">
+    <div className="p-4 lg:p-6 max-w-7xl mx-auto w-full space-y-4">
       {/* Header + List/Map Toggle */}
       <div className="flex items-center justify-between gap-2">
         <div>
@@ -196,7 +196,7 @@ export const NearbyView: React.FC<NearbyViewProps> = ({ initialCategory = 'hospi
 
       {/* List View — Clean Teal Floating Cards */}
       {viewMode === 'list' && (
-        <div className="space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
           {placesWithDistance.length === 0 ? (
             <div className={UI.emptyState}>
               <p className="text-sm font-bold text-[var(--mnp-text)]">{t.noPlacesInCategory}</p>
