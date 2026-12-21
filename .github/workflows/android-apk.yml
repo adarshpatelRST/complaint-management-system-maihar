@@ -62,9 +62,11 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Setup Android SDK
+      - name: Accept Android SDK licenses
         if: steps.check.outputs.should_run == 'true'
-        uses: android-actions/setup-android@v3
+        run: |
+          SDK_MANAGER=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)
+          yes | "$SDK_MANAGER" --licenses || true
 
       - name: Resolve environment variables
         if: steps.check.outputs.should_run == 'true'
@@ -121,10 +123,6 @@ jobs:
             export VITE_AMPLIFY_API_KEY="$QA_KEY"
           fi
           node scripts/build-android-web.mjs ${{ matrix.flavor }}
-
-      - name: Accept Android SDK licenses
-        if: steps.check.outputs.should_run == 'true'
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
 
       - name: Build Android Debug APK (${{ matrix.flavor }})
         if: steps.check.outputs.should_run == 'true'
