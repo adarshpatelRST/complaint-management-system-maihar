@@ -280,12 +280,12 @@ export const PhotoPicker: React.FC<PhotoPickerProps> = ({
 
   return (
     <div className="space-y-3">
-      {/* Fallback Camera Input (Strictly capture="environment" - blocks gallery) */}
+      {/* Fallback Camera Input (capture="environment" strictly enforced when cameraOnly is true) */}
       <input
         ref={fileInputRef}
         type="file"
         accept="image/*"
-        capture="environment"
+        capture={cameraOnly ? 'environment' : undefined}
         onChange={handleFallbackFileInput}
         className="hidden"
       />
@@ -347,7 +347,10 @@ export const PhotoPicker: React.FC<PhotoPickerProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => onChange(undefined)}
+              onClick={() => {
+                setCameraError(null);
+                onChange(undefined);
+              }}
               className="min-h-[44px] px-3 rounded-[8px] text-xs font-bold text-[var(--mnp-error)] hover:bg-[var(--mnp-error-bg)] flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--mnp-error)]"
             >
               <Trash2 className="w-4 h-4" />
@@ -429,10 +432,10 @@ export const PhotoPicker: React.FC<PhotoPickerProps> = ({
         </div>
       )}
 
-      {error && (
+      {(error || cameraError) && (
         <p className={`${UI.errorText} flex items-center gap-1`} role="alert">
           <ImageIcon className="w-3.5 h-3.5 shrink-0" />
-          <span>{error}</span>
+          <span>{error || cameraError}</span>
         </p>
       )}
     </div>
