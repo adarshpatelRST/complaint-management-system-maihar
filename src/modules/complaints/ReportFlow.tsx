@@ -243,6 +243,7 @@ export const ReportFlow: React.FC<ReportFlowProps> = ({
             onChange={setBeforePhoto}
             mode="before"
             cameraOnly={true}
+            hideCameraFallback={true}
           />
         </div>
 
@@ -252,7 +253,7 @@ export const ReportFlow: React.FC<ReportFlowProps> = ({
             <label className="flex items-center gap-1.5 text-xs font-bold text-[var(--mnp-text)]">
               <Tag className="w-4 h-4 text-[var(--mnp-primary)]" />
               <span>
-                {language === 'hi' ? 'समस्या की श्रेणी *' : 'Civic Problem Category *'}
+                {language === 'hi' ? 'समस्या की श्रेणी' : 'Civic Problem Category'} <span className="text-red-500">*</span>
               </span>
             </label>
             {category && (
@@ -342,8 +343,8 @@ export const ReportFlow: React.FC<ReportFlowProps> = ({
               <MapPin className="w-4 h-4 text-[var(--mnp-primary)]" />
               <span>
                 {language === 'hi'
-                  ? 'समस्या स्थल की GPS लोकेशन *'
-                  : 'Incident GPS Location *'}
+                  ? 'समस्या स्थल की GPS लोकेशन'
+                  : 'Incident GPS Location'} <span className="text-red-500">*</span>
               </span>
             </label>
             <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--mnp-text-muted)] bg-[var(--mnp-surface-muted)] px-2 py-0.5 rounded-full border border-[var(--mnp-border)]">

@@ -217,7 +217,7 @@ export const AppIssuesView: React.FC<AppIssuesViewProps> = ({
             htmlFor="app-issue-type"
             className="block text-xs font-bold text-[var(--mnp-text)]"
           >
-            {language === 'hi' ? 'समस्या का प्रकार चुनें *' : 'Select Issue Type *'}
+            {language === 'hi' ? 'समस्या का प्रकार चुनें' : 'Select Issue Type'} <span className="text-red-500">*</span>
           </label>
           <select
             id="app-issue-type"
@@ -239,7 +239,7 @@ export const AppIssuesView: React.FC<AppIssuesViewProps> = ({
             htmlFor="app-issue-desc"
             className="block text-xs font-bold text-[var(--mnp-text)]"
           >
-            {language === 'hi' ? 'समस्या का पूरा विवरण लिखें *' : 'Problem Description *'}
+            {language === 'hi' ? 'समस्या का पूरा विवरण लिखें' : 'Problem Description'} <span className="text-red-500">*</span>
           </label>
           <p className={UI.mutedText}>
             {language === 'hi'

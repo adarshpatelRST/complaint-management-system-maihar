@@ -21,7 +21,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { CATEGORIES, SAMPLE_PHOTOS } from '../../constants';
+import { CATEGORIES, SAMPLE_PHOTOS, WARDS } from '../../constants';
 import { StatusBadge } from '../../components/StatusBadge';
 import { UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
@@ -114,6 +114,45 @@ export const AdminPortalView: React.FC = () => {
   const [editingHelplineId, setEditingHelplineId] = useState<string | null>(null);
   const [editHlNumber, setEditHlNumber] = useState('');
 
+  // --- Municipal Works (Achievements) Form State ---
+  const [showWorkModal, setShowWorkModal] = useState(false);
+  const [editingWorkId, setEditingWorkId] = useState<string | null>(null);
+  const [workTitleHi, setWorkTitleHi] = useState('');
+  const [workTitleEn, setWorkTitleEn] = useState('');
+  const [workCategory, setWorkCategory] = useState<AchievementItem['category']>('roads');
+  const [workDescHi, setWorkDescHi] = useState('');
+  const [workDescEn, setWorkDescEn] = useState('');
+  const [workCompletionDate, setWorkCompletionDate] = useState('');
+  const [workWard, setWorkWard] = useState<number | undefined>(1);
+  const [workBudget, setWorkBudget] = useState('');
+  const [workMetricValue, setWorkMetricValue] = useState('');
+  const [workMetricLabelHi, setWorkMetricLabelHi] = useState('');
+  const [workMetricLabelEn, setWorkMetricLabelEn] = useState('');
+  const [workPhotoBefore, setWorkPhotoBefore] = useState('');
+  const [workPhotoAfter, setWorkPhotoAfter] = useState('');
+  const [workError, setWorkError] = useState('');
+  const [searchWork, setSearchWork] = useState('');
+
+  // --- City News Form State ---
+  const [showNewsModal, setShowNewsModal] = useState(false);
+  const [editingNewsId, setEditingNewsId] = useState<string | null>(null);
+  const [newsTitleHi, setNewsTitleHi] = useState('');
+  const [newsTitleEn, setNewsTitleEn] = useState('');
+  const [newsCategory, setNewsCategory] = useState<NewsItem['category']>('announcement');
+  const [newsSummaryHi, setNewsSummaryHi] = useState('');
+  const [newsSummaryEn, setNewsSummaryEn] = useState('');
+  const [newsContentHi, setNewsContentHi] = useState('');
+  const [newsContentEn, setNewsContentEn] = useState('');
+  const [newsDate, setNewsDate] = useState('');
+  const [newsTimeHi, setNewsTimeHi] = useState('');
+  const [newsTimeEn, setNewsTimeEn] = useState('');
+  const [newsSourceDeptHi, setNewsSourceDeptHi] = useState('');
+  const [newsSourceDeptEn, setNewsSourceDeptEn] = useState('');
+  const [newsPhoto, setNewsPhoto] = useState('');
+  const [newsIsBreaking, setNewsIsBreaking] = useState(false);
+  const [newsError, setNewsError] = useState('');
+  const [searchNews, setSearchNews] = useState('');
+
   if (viewingComplaintId) {
     return (
       <OfficerComplaintDetail
@@ -136,17 +175,25 @@ export const AdminPortalView: React.FC = () => {
     e.preventDefault();
     const cleanedMobile = empMobile.replace(/\D/g, '');
     const cleanCode = empCode.trim().toUpperCase();
-    if (empName.trim().length < 2 || cleanCode.length < 3 || cleanedMobile.length !== 10 || empPin.length !== 4) {
+    if (empName.trim().length < 2 || cleanCode.length < 3 || !/^[6-9]\d{9}$/.test(cleanedMobile) || empPin.length !== 4) {
       setEmpError(
         language === 'hi'
-          ? 'कृपया नाम, कर्मचारी आईडी, 10 अंकों का मोबाइल और 4 अंकों का पिन भरें।'
-          : 'Please enter name, employee code, 10-digit mobile, and 4-digit PIN.'
+          ? 'कृपया नाम, कर्मचारी आईडी, 10 अंकों का वैध मोबाइल (6-9 से शुरू) और 4 अंकों का पिन भरें।'
+          : 'Please enter name, employee code, valid 10-digit mobile (starting 6-9), and 4-digit PIN.'
       );
       return;
     }
     if (employees.some((x) => x.empCode.toUpperCase() === cleanCode)) {
       setEmpError(
         language === 'hi' ? 'यह कर्मचारी आईडी पहले से मौजूद है।' : 'Employee code already exists.'
+      );
+      return;
+    }
+    if (employees.some((x) => x.mobile === cleanedMobile)) {
+      setEmpError(
+        language === 'hi'
+          ? 'यह मोबाइल नंबर पहले से किसी अन्य कर्मचारी के लिए पंजीकृत है।'
+          : 'This mobile number is already registered to another employee.'
       );
       return;
     }
@@ -228,24 +275,6 @@ export const AdminPortalView: React.FC = () => {
     setShowAddContact(false);
   };
 
-  // --- Municipal Works (Achievements) Form State ---
-  const [showWorkModal, setShowWorkModal] = useState(false);
-  const [editingWorkId, setEditingWorkId] = useState<string | null>(null);
-  const [workTitleHi, setWorkTitleHi] = useState('');
-  const [workTitleEn, setWorkTitleEn] = useState('');
-  const [workCategory, setWorkCategory] = useState<AchievementItem['category']>('roads');
-  const [workDescHi, setWorkDescHi] = useState('');
-  const [workDescEn, setWorkDescEn] = useState('');
-  const [workCompletionDate, setWorkCompletionDate] = useState('');
-  const [workWard, setWorkWard] = useState<number | undefined>(1);
-  const [workBudget, setWorkBudget] = useState('');
-  const [workMetricValue, setWorkMetricValue] = useState('');
-  const [workMetricLabelHi, setWorkMetricLabelHi] = useState('');
-  const [workMetricLabelEn, setWorkMetricLabelEn] = useState('');
-  const [workPhotoBefore, setWorkPhotoBefore] = useState('');
-  const [workPhotoAfter, setWorkPhotoAfter] = useState('');
-  const [searchWork, setSearchWork] = useState('');
-
   const openAddWork = () => {
     setEditingWorkId(null);
     setWorkTitleHi('');
@@ -261,6 +290,7 @@ export const AdminPortalView: React.FC = () => {
     setWorkMetricLabelEn('');
     setWorkPhotoBefore('');
     setWorkPhotoAfter('');
+    setWorkError('');
     setShowWorkModal(true);
   };
 
@@ -279,12 +309,57 @@ export const AdminPortalView: React.FC = () => {
     setWorkMetricLabelEn(item.keyMetric?.labelEn || '');
     setWorkPhotoBefore(item.photoBefore || '');
     setWorkPhotoAfter(item.photoAfter || item.photo || '');
+    setWorkError('');
     setShowWorkModal(true);
+  };
+
+  const isValidMediaUrl = (val: string) =>
+    !val.trim() || /^(https?:\/\/|\/|data:image\/)/i.test(val.trim());
+
+  const getWorkValidationError = (overrides?: {
+    titleHi?: string;
+    titleEn?: string;
+    ward?: number | undefined;
+    photoBefore?: string;
+    photoAfter?: string;
+  }) => {
+    const titleHi = overrides?.titleHi ?? workTitleHi;
+    const titleEn = overrides?.titleEn ?? workTitleEn;
+    const ward = overrides && 'ward' in overrides ? overrides.ward : workWard;
+    const photoBefore = overrides?.photoBefore ?? workPhotoBefore;
+    const photoAfter = overrides?.photoAfter ?? workPhotoAfter;
+
+    if (titleHi.trim().length < 2) {
+      return language === 'hi'
+        ? 'कृपया कार्य का हिन्दी शीर्षक कम से कम 2 अक्षरों में दर्ज करें।'
+        : 'Please enter a Hindi title (at least 2 characters).';
+    }
+    if (titleEn.trim().length < 2) {
+      return language === 'hi'
+        ? 'कृपया कार्य का अंग्रेज़ी शीर्षक कम से कम 2 अक्षरों में दर्ज करें।'
+        : 'Please enter an English title (at least 2 characters).';
+    }
+    if (ward !== undefined && !WARDS.some((w) => w.id === ward)) {
+      return language === 'hi'
+        ? 'कृपया सूची में से एक मान्य वार्ड चुनें।'
+        : 'Please select a valid municipal ward.';
+    }
+    if (!isValidMediaUrl(photoBefore) || !isValidMediaUrl(photoAfter)) {
+      return language === 'hi'
+        ? 'फोटो URL http://, https:// या / से शुरू होना चाहिए।'
+        : 'Photo URL must start with http://, https://, or /.';
+    }
+    return '';
   };
 
   const handleSaveWork = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!workTitleHi.trim() || !workTitleEn.trim()) return;
+    const validationError = getWorkValidationError();
+    if (validationError) {
+      setWorkError(validationError);
+      return;
+    }
+    setWorkError('');
 
     const categoryLabels: Record<AchievementItem['category'], { hi: string; en: string }> = {
       roads: { hi: 'सड़क विकास', en: 'Roads & Infrastructure' },
@@ -330,25 +405,6 @@ export const AdminPortalView: React.FC = () => {
     setShowWorkModal(false);
   };
 
-  // --- City News Form State ---
-  const [showNewsModal, setShowNewsModal] = useState(false);
-  const [editingNewsId, setEditingNewsId] = useState<string | null>(null);
-  const [newsTitleHi, setNewsTitleHi] = useState('');
-  const [newsTitleEn, setNewsTitleEn] = useState('');
-  const [newsCategory, setNewsCategory] = useState<NewsItem['category']>('announcement');
-  const [newsSummaryHi, setNewsSummaryHi] = useState('');
-  const [newsSummaryEn, setNewsSummaryEn] = useState('');
-  const [newsContentHi, setNewsContentHi] = useState('');
-  const [newsContentEn, setNewsContentEn] = useState('');
-  const [newsDate, setNewsDate] = useState('');
-  const [newsTimeHi, setNewsTimeHi] = useState('');
-  const [newsTimeEn, setNewsTimeEn] = useState('');
-  const [newsSourceDeptHi, setNewsSourceDeptHi] = useState('');
-  const [newsSourceDeptEn, setNewsSourceDeptEn] = useState('');
-  const [newsPhoto, setNewsPhoto] = useState('');
-  const [newsIsBreaking, setNewsIsBreaking] = useState(false);
-  const [searchNews, setSearchNews] = useState('');
-
   const openAddNews = () => {
     setEditingNewsId(null);
     setNewsTitleHi('');
@@ -365,6 +421,7 @@ export const AdminPortalView: React.FC = () => {
     setNewsSourceDeptEn('Municipal Administration Maihar');
     setNewsPhoto('');
     setNewsIsBreaking(false);
+    setNewsError('');
     setShowNewsModal(true);
   };
 
@@ -384,12 +441,71 @@ export const AdminPortalView: React.FC = () => {
     setNewsSourceDeptEn(item.sourceDeptEn);
     setNewsPhoto(item.photo || '');
     setNewsIsBreaking(Boolean(item.isBreaking));
+    setNewsError('');
     setShowNewsModal(true);
+  };
+
+  const getNewsValidationError = (overrides?: {
+    titleHi?: string;
+    titleEn?: string;
+    category?: NewsItem['category'];
+    date?: string;
+    summaryHi?: string;
+    summaryEn?: string;
+    photo?: string;
+  }): string => {
+    const titleHi = (overrides?.titleHi ?? newsTitleHi).trim();
+    const titleEn = (overrides?.titleEn ?? newsTitleEn).trim();
+    const category = overrides?.category ?? newsCategory;
+    const date = (overrides?.date ?? newsDate).trim();
+    const summaryHi = (overrides?.summaryHi ?? newsSummaryHi).trim();
+    const summaryEn = (overrides?.summaryEn ?? newsSummaryEn).trim();
+    const photo = (overrides?.photo ?? newsPhoto).trim();
+
+    if (titleHi.length < 2) {
+      return language === 'hi'
+        ? 'शीर्षक (हिन्दी) कम से कम 2 अक्षरों का होना चाहिए।'
+        : 'Title (Hindi) must be at least 2 characters.';
+    }
+    if (titleEn.length < 2) {
+      return language === 'hi'
+        ? 'शीर्षक (अंग्रेज़ी) कम से कम 2 अक्षरों का होना चाहिए।'
+        : 'Title (English) must be at least 2 characters.';
+    }
+    if (!['announcement', 'sanitation', 'water', 'temple', 'civic', 'alert'].includes(category)) {
+      return language === 'hi' ? 'कृपया मान्य श्रेणी चुनें।' : 'Please select a valid category.';
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      return language === 'hi'
+        ? 'कृपया मान्य प्रकाशन तिथि (YYYY-MM-DD) चुनें।'
+        : 'Please select a valid publish date (YYYY-MM-DD).';
+    }
+    if (summaryHi.length < 2) {
+      return language === 'hi'
+        ? 'संक्षिप्त विवरण (हिन्दी) कम से कम 2 अक्षरों का होना चाहिए।'
+        : 'Summary (Hindi) must be at least 2 characters.';
+    }
+    if (summaryEn.length < 2) {
+      return language === 'hi'
+        ? 'संक्षिप्त विवरण (अंग्रेज़ी) कम से कम 2 अक्षरों का होना चाहिए।'
+        : 'Summary (English) must be at least 2 characters.';
+    }
+    if (!isValidMediaUrl(photo)) {
+      return language === 'hi'
+        ? 'फोटो URL http://, https:// या / से शुरू होना चाहिए।'
+        : 'Photo URL must start with http://, https://, or /.';
+    }
+    return '';
   };
 
   const handleSaveNews = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newsTitleHi.trim() || !newsTitleEn.trim()) return;
+    const validationErr = getNewsValidationError();
+    if (validationErr) {
+      setNewsError(validationErr);
+      return;
+    }
+    setNewsError('');
 
     const newsCategoryLabels: Record<NewsItem['category'], { hi: string; en: string }> = {
       announcement: { hi: 'घोषणा', en: 'Announcement' },
@@ -715,7 +831,7 @@ export const AdminPortalView: React.FC = () => {
 
           {/* Add / Edit Modal Card */}
           {showWorkModal && (
-            <form onSubmit={handleSaveWork} className={`${UI.card} p-4 space-y-3 border-2 border-[var(--mnp-primary)]/40 shadow-md`}>
+            <form noValidate onSubmit={handleSaveWork} className={`${UI.card} p-4 space-y-3 border-2 border-[var(--mnp-primary)]/40 shadow-md`}>
               <div className="flex items-center justify-between border-b border-[var(--mnp-border)] pb-2.5">
                 <div className="flex items-center gap-2">
                   <Trophy className="w-4 h-4 text-[var(--mnp-primary)]" />
@@ -737,13 +853,17 @@ export const AdminPortalView: React.FC = () => {
               <div className="space-y-2.5 text-xs">
                 <div>
                   <label className="font-bold text-[var(--mnp-text-secondary)] block mb-1">
-                    {language === 'hi' ? 'शीर्षक (हिन्दी) *' : 'Title (Hindi) *'}
+                    {language === 'hi' ? 'शीर्षक (हिन्दी)' : 'Title (Hindi)'} <span className="text-red-500">*</span>
                   </label>
                   <input
                     type="text"
                     required
                     value={workTitleHi}
-                    onChange={(e) => setWorkTitleHi(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setWorkTitleHi(val);
+                      if (workError) setWorkError(getWorkValidationError({ titleHi: val }));
+                    }}
                     placeholder="उदा. घंटाघर से स्टेशन रोड चौड़ीकरण एवं डामरीकरण"
                     className={`${UI.input} w-full`}
                   />
@@ -751,13 +871,17 @@ export const AdminPortalView: React.FC = () => {
 
                 <div>
                   <label className="font-bold text-[var(--mnp-text-secondary)] block mb-1">
-                    {language === 'hi' ? 'शीर्षक (अंग्रेज़ी) *' : 'Title (English) *'}
+                    {language === 'hi' ? 'शीर्षक (अंग्रेज़ी)' : 'Title (English)'} <span className="text-red-500">*</span>
                   </label>
                   <input
                     type="text"
                     required
                     value={workTitleEn}
-                    onChange={(e) => setWorkTitleEn(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setWorkTitleEn(val);
+                      if (workError) setWorkError(getWorkValidationError({ titleEn: val }));
+                    }}
                     placeholder="e.g. Ghantaghar to Station Road Widening & Asphalt"
                     className={`${UI.input} w-full`}
                   />
@@ -785,15 +909,29 @@ export const AdminPortalView: React.FC = () => {
                     <label className="font-bold text-[var(--mnp-text-secondary)] block mb-1">
                       {language === 'hi' ? 'वार्ड संख्या (Ward No.)' : 'Ward Number'}
                     </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={24}
+                    <select
                       value={workWard ?? ''}
-                      onChange={(e) => setWorkWard(e.target.value ? Number(e.target.value) : undefined)}
-                      placeholder="1-24"
-                      className={`${UI.input} w-full`}
-                    />
+                      onChange={(e) => {
+                        const val = e.target.value ? Number(e.target.value) : undefined;
+                        setWorkWard(val);
+                        if (workError) setWorkError(getWorkValidationError({ ward: val }));
+                      }}
+                      className={`${UI.input} w-full text-xs`}
+                    >
+                      <option value="">
+                        {language === 'hi' ? 'सभी वार्ड / नगर स्तर' : 'All Wards / Citywide'}
+                      </option>
+                      {WARDS.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {language === 'hi' ? w.nameHi : w.nameEn}
+                        </option>
+                      ))}
+                      {workWard !== undefined && !WARDS.some((w) => w.id === workWard) && (
+                        <option value={workWard}>
+                          {language === 'hi' ? `वार्ड ${workWard}` : `Ward ${workWard}`}
+                        </option>
+                      )}
+                    </select>
                   </div>
                 </div>
 
@@ -896,13 +1034,20 @@ export const AdminPortalView: React.FC = () => {
                       <input
                         type="text"
                         value={workPhotoBefore}
-                        onChange={(e) => setWorkPhotoBefore(e.target.value)}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setWorkPhotoBefore(val);
+                          if (workError) setWorkError(getWorkValidationError({ photoBefore: val }));
+                        }}
                         placeholder="URL..."
                         className={`${UI.input} w-full text-xs`}
                       />
                       <button
                         type="button"
-                        onClick={() => setWorkPhotoBefore(SAMPLE_PHOTOS.pothole)}
+                        onClick={() => {
+                          setWorkPhotoBefore(SAMPLE_PHOTOS.pothole);
+                          if (workError) setWorkError(getWorkValidationError({ photoBefore: SAMPLE_PHOTOS.pothole }));
+                        }}
                         className="text-[10px] text-[var(--mnp-primary)] font-bold mt-1 hover:underline block"
                       >
                         + {language === 'hi' ? 'सैंपल गढ्ढा फोटो' : 'Sample Pothole'}
@@ -913,13 +1058,20 @@ export const AdminPortalView: React.FC = () => {
                       <input
                         type="text"
                         value={workPhotoAfter}
-                        onChange={(e) => setWorkPhotoAfter(e.target.value)}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setWorkPhotoAfter(val);
+                          if (workError) setWorkError(getWorkValidationError({ photoAfter: val }));
+                        }}
                         placeholder="URL..."
                         className={`${UI.input} w-full text-xs`}
                       />
                       <button
                         type="button"
-                        onClick={() => setWorkPhotoAfter(SAMPLE_PHOTOS.repairedRoad)}
+                        onClick={() => {
+                          setWorkPhotoAfter(SAMPLE_PHOTOS.repairedRoad);
+                          if (workError) setWorkError(getWorkValidationError({ photoAfter: SAMPLE_PHOTOS.repairedRoad }));
+                        }}
                         className="text-[10px] text-[var(--mnp-primary)] font-bold mt-1 hover:underline block"
                       >
                         + {language === 'hi' ? 'सैंपल पूर्ण फोटो' : 'Sample Repaired'}
@@ -927,6 +1079,12 @@ export const AdminPortalView: React.FC = () => {
                     </div>
                   </div>
                 </div>
+
+                {workError && (
+                  <p className={UI.errorText} role="alert">
+                    {workError}
+                  </p>
+                )}
 
                 <div className="flex justify-end gap-2 pt-2">
                   <button
@@ -1065,7 +1223,7 @@ export const AdminPortalView: React.FC = () => {
 
           {/* Add / Edit News Modal Card */}
           {showNewsModal && (
-            <form onSubmit={handleSaveNews} className={`${UI.card} p-4 space-y-3 border-2 border-[var(--mnp-primary)]/40 shadow-md`}>
+            <form noValidate onSubmit={handleSaveNews} className={`${UI.card} p-4 space-y-3 border-2 border-[var(--mnp-primary)]/40 shadow-md`}>
               <div className="flex items-center justify-between border-b border-[var(--mnp-border)] pb-2.5">
                 <div className="flex items-center gap-2">
                   <Newspaper className="w-4 h-4 text-[var(--mnp-primary)]" />
@@ -1087,13 +1245,17 @@ export const AdminPortalView: React.FC = () => {
               <div className="space-y-2.5 text-xs">
                 <div>
                   <label className="font-bold text-[var(--mnp-text-secondary)] block mb-1">
-                    {language === 'hi' ? 'शीर्षक (हिन्दी) *' : 'Title (Hindi) *'}
+                    {language === 'hi' ? 'शीर्षक (हिन्दी)' : 'Title (Hindi)'} <span className="text-red-500">*</span>
                   </label>
                   <input
                     type="text"
                     required
                     value={newsTitleHi}
-                    onChange={(e) => setNewsTitleHi(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setNewsTitleHi(val);
+                      if (newsError) setNewsError(getNewsValidationError({ titleHi: val }));
+                    }}
                     placeholder="उदा. शारदा देवी मेला: नगर पालिका द्वारा विशेष सफाई एवं प्रकाश व्यवस्था"
                     className={`${UI.input} w-full`}
                   />
@@ -1101,13 +1263,17 @@ export const AdminPortalView: React.FC = () => {
 
                 <div>
                   <label className="font-bold text-[var(--mnp-text-secondary)] block mb-1">
-                    {language === 'hi' ? 'शीर्षक (अंग्रेज़ी) *' : 'Title (English) *'}
+                    {language === 'hi' ? 'शीर्षक (अंग्रेज़ी)' : 'Title (English)'} <span className="text-red-500">*</span>
                   </label>
                   <input
                     type="text"
                     required
                     value={newsTitleEn}
-                    onChange={(e) => setNewsTitleEn(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setNewsTitleEn(val);
+                      if (newsError) setNewsError(getNewsValidationError({ titleEn: val }));
+                    }}
                     placeholder="e.g. Sharda Devi Fair: Special Cleanliness & Lighting Drive"
                     className={`${UI.input} w-full`}
                   />
@@ -1120,7 +1286,11 @@ export const AdminPortalView: React.FC = () => {
                     </label>
                     <select
                       value={newsCategory}
-                      onChange={(e) => setNewsCategory(e.target.value as NewsItem['category'])}
+                      onChange={(e) => {
+                        const val = e.target.value as NewsItem['category'];
+                        setNewsCategory(val);
+                        if (newsError) setNewsError(getNewsValidationError({ category: val }));
+                      }}
                       className={`${UI.input} w-full text-xs`}
                     >
                       <option value="announcement">घोषणा (Announcement)</option>
@@ -1138,7 +1308,11 @@ export const AdminPortalView: React.FC = () => {
                     <input
                       type="date"
                       value={newsDate}
-                      onChange={(e) => setNewsDate(e.target.value)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setNewsDate(val);
+                        if (newsError) setNewsError(getNewsValidationError({ date: val }));
+                      }}
                       className={`${UI.input} w-full`}
                     />
                   </div>
@@ -1173,13 +1347,17 @@ export const AdminPortalView: React.FC = () => {
 
                 <div>
                   <label className="font-bold text-[var(--mnp-text-secondary)] block mb-1">
-                    {language === 'hi' ? 'संक्षिप्त विवरण (Summary Hindi) *' : 'Summary (Hindi) *'}
+                    {language === 'hi' ? 'संक्षिप्त विवरण (Summary Hindi)' : 'Summary (Hindi)'} <span className="text-red-500">*</span>
                   </label>
                   <textarea
                     rows={2}
                     required
                     value={newsSummaryHi}
-                    onChange={(e) => setNewsSummaryHi(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setNewsSummaryHi(val);
+                      if (newsError) setNewsError(getNewsValidationError({ summaryHi: val }));
+                    }}
                     placeholder="समाचार का संक्षिप्त सारांश..."
                     className={`${UI.input} w-full`}
                   />
@@ -1187,13 +1365,17 @@ export const AdminPortalView: React.FC = () => {
 
                 <div>
                   <label className="font-bold text-[var(--mnp-text-secondary)] block mb-1">
-                    {language === 'hi' ? 'संक्षिप्त विवरण (Summary English) *' : 'Summary (English) *'}
+                    {language === 'hi' ? 'संक्षिप्त विवरण (Summary English)' : 'Summary (English)'} <span className="text-red-500">*</span>
                   </label>
                   <textarea
                     rows={2}
                     required
                     value={newsSummaryEn}
-                    onChange={(e) => setNewsSummaryEn(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setNewsSummaryEn(val);
+                      if (newsError) setNewsError(getNewsValidationError({ summaryEn: val }));
+                    }}
                     placeholder="Brief news summary in English..."
                     className={`${UI.input} w-full`}
                   />
@@ -1207,7 +1389,13 @@ export const AdminPortalView: React.FC = () => {
                     <input
                       type="text"
                       value={newsPhoto}
-                      onChange={(e) => setNewsPhoto(e.target.value)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setNewsPhoto(val);
+                        if (!isValidMediaUrl(val) || newsError) {
+                          setNewsError(getNewsValidationError({ photo: val }));
+                        }
+                      }}
                       placeholder="https://..."
                       className={`${UI.input} w-full text-xs`}
                     />
@@ -1227,6 +1415,12 @@ export const AdminPortalView: React.FC = () => {
                     </label>
                   </div>
                 </div>
+
+                {newsError && (
+                  <p className={UI.errorText} role="alert">
+                    {newsError}
+                  </p>
+                )}
 
                 <div className="flex justify-end gap-2 pt-2">
                   <button
@@ -1477,7 +1671,7 @@ export const AdminPortalView: React.FC = () => {
             {/* Parking Zones Live Capacity */}
             <div className="space-y-2 pt-2 border-t border-[var(--mnp-border)]">
               <p className="text-xs font-bold text-[var(--mnp-text-secondary)]">{t.parkingTitle}</p>
-              {templeFeed.parkingZones.map((pk) => (
+              {templeFeed?.parkingZones?.map((pk) => (
                 <div key={pk.id} className={`${UI.surfaceMuted} p-2.5 space-y-2 text-xs`}>
                   <div className="font-bold text-[var(--mnp-text)]">
                     {language === 'hi' ? pk.nameHi : pk.nameEn}

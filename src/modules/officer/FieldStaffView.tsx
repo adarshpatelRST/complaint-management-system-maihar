@@ -235,7 +235,7 @@ export const FieldStaffView: React.FC = () => {
 
             <div className="space-y-1.5">
               <label className="block text-xs font-bold text-[var(--mnp-text-secondary)]">
-                {t.afterPhotoRequiredLabel} *
+                {t.afterPhotoRequiredLabel} <span className="text-red-500">*</span>
               </label>
               <PhotoPicker
                 value={afterPhoto}
@@ -253,7 +253,7 @@ export const FieldStaffView: React.FC = () => {
                 htmlFor="resolve-remark"
                 className="block text-xs font-bold text-[var(--mnp-text-secondary)]"
               >
-                {t.resolutionRemarkLabel} *
+                {t.resolutionRemarkLabel} <span className="text-red-500">*</span>
               </label>
               <textarea
                 id="resolve-remark"

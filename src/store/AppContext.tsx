@@ -1253,11 +1253,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...prev,
       employees: [newEmp, ...prev.employees],
     }));
-    showToast(
-      state.language === 'hi' ? 'नया कर्मचारी जोड़ा गया' : 'Employee Added',
-      `${emp.empCode} · ${state.language === 'hi' ? emp.nameHi : emp.nameEn}`,
-      'Info'
-    );
     if (isLiveApiEnabled() && getTokens()) {
       void apiClient
         .addEmployee(emp)
@@ -1268,9 +1263,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               employees: prev.employees.map((e) => (e.id === tempId ? res.employee : e)),
             }));
           }
+          showToast(
+            state.language === 'hi' ? 'नया कर्मचारी जोड़ा गया' : 'Employee Added',
+            `${emp.empCode} · ${state.language === 'hi' ? emp.nameHi : emp.nameEn}`,
+            'Info'
+          );
         })
-        .catch(() => {});
+        .catch((err) => {
+          setState((prev) => ({
+            ...prev,
+            employees: prev.employees.filter((e) => e.id !== tempId),
+          }));
+          showToast(
+            state.language === 'hi' ? 'कर्मचारी जोड़ने में त्रुटि' : 'Failed to Add Employee',
+            err instanceof Error ? err.message : undefined,
+            'Info'
+          );
+        });
+      return;
     }
+    showToast(
+      state.language === 'hi' ? 'नया कर्मचारी जोड़ा गया' : 'Employee Added',
+      `${emp.empCode} · ${state.language === 'hi' ? emp.nameHi : emp.nameEn}`,
+      'Info'
+    );
   };
 
   const updateEmployee: AppContextValue['updateEmployee'] = (id, patch) => {
@@ -1278,14 +1294,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...prev,
       employees: prev.employees.map((e) => (e.id === id ? { ...e, ...patch } : e)),
     }));
+    if (isLiveApiEnabled() && getTokens()) {
+      void apiClient
+        .updateEmployee(id, patch)
+        .then(() => {
+          showToast(
+            state.language === 'hi' ? 'कर्मचारी विवरण अपडेट हुआ' : 'Employee Updated',
+            undefined,
+            'Info'
+          );
+        })
+        .catch((err) => {
+          showToast(
+            state.language === 'hi' ? 'कर्मचारी अपडेट विफल' : 'Employee Update Failed',
+            err instanceof Error ? err.message : undefined,
+            'Info'
+          );
+          void syncLiveOfficerData();
+        });
+      return;
+    }
     showToast(
       state.language === 'hi' ? 'कर्मचारी विवरण अपडेट हुआ' : 'Employee Updated',
       undefined,
       'Info'
     );
-    if (isLiveApiEnabled() && getTokens()) {
-      void apiClient.updateEmployee(id, patch).catch(() => {});
-    }
   };
 
   const deleteEmployee = (id: string) => {
@@ -1293,14 +1326,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...prev,
       employees: prev.employees.filter((e) => e.id !== id),
     }));
+    if (isLiveApiEnabled() && getTokens()) {
+      void apiClient
+        .deleteEmployee(id)
+        .then(() => {
+          showToast(
+            state.language === 'hi' ? 'कर्मचारी हटाया गया' : 'Employee Removed',
+            undefined,
+            'Info'
+          );
+        })
+        .catch((err) => {
+          showToast(
+            state.language === 'hi' ? 'कर्मचारी हटाने में त्रुटि' : 'Failed to Remove Employee',
+            err instanceof Error ? err.message : undefined,
+            'Info'
+          );
+          void syncLiveOfficerData();
+        });
+      return;
+    }
     showToast(
       state.language === 'hi' ? 'कर्मचारी हटाया गया' : 'Employee Removed',
       undefined,
       'Info'
     );
-    if (isLiveApiEnabled() && getTokens()) {
-      void apiClient.deleteEmployee(id).catch(() => {});
-    }
   };
 
   const addNotice: AppContextValue['addNotice'] = (notice, broadcastPush = true) => {
@@ -1454,11 +1504,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...prev,
       achievements: [newWork, ...prev.achievements],
     }));
-    showToast(
-      state.language === 'hi' ? 'कार्य जोड़ा गया' : 'Work Added',
-      state.language === 'hi' ? 'नगरपालिका कार्य सफलतापूर्वक दर्ज हुआ' : 'Municipal work recorded successfully',
-      'Info'
-    );
     if (isLiveApiEnabled() && getTokens()) {
       void (async () => {
         try {
@@ -1483,15 +1528,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ),
             }));
           }
-        } catch {
+          showToast(
+            state.language === 'hi' ? 'कार्य जोड़ा गया' : 'Work Added',
+            state.language === 'hi' ? 'नगरपालिका कार्य सफलतापूर्वक दर्ज हुआ' : 'Municipal work recorded successfully',
+            'Info'
+          );
+        } catch (err) {
+          setState((prev) => ({
+            ...prev,
+            achievements: prev.achievements.filter((a) => a.id !== newId),
+          }));
           showToast(
             state.language === 'hi' ? 'कार्य सिंक करने में त्रुटि' : 'Work Sync Failed',
-            undefined,
+            err instanceof Error ? err.message : undefined,
             'Info'
           );
         }
       })();
+      return;
     }
+    showToast(
+      state.language === 'hi' ? 'कार्य जोड़ा गया' : 'Work Added',
+      state.language === 'hi' ? 'नगरपालिका कार्य सफलतापूर्वक दर्ज हुआ' : 'Municipal work recorded successfully',
+      'Info'
+    );
   };
 
   const updateAchievement: AppContextValue['updateAchievement'] = (id, patch) => {
@@ -1499,11 +1559,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...prev,
       achievements: prev.achievements.map((a) => (a.id === id ? { ...a, ...patch } : a)),
     }));
-    showToast(
-      state.language === 'hi' ? 'कार्य अपडेट हुआ' : 'Work Updated',
-      state.language === 'hi' ? 'नगरपालिका कार्य विवरण अद्यतित किया गया' : 'Municipal work updated successfully',
-      'Info'
-    );
     if (isLiveApiEnabled() && getTokens()) {
       void (async () => {
         try {
@@ -1529,11 +1584,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ...prev,
             achievements: prev.achievements.map((a) => (a.id === id ? { ...a, ...nextPatch } : a)),
           }));
-        } catch {
-          // Ignore silent background sync error
+          showToast(
+            state.language === 'hi' ? 'कार्य अपडेट हुआ' : 'Work Updated',
+            state.language === 'hi' ? 'नगरपालिका कार्य विवरण अद्यतित किया गया' : 'Municipal work updated successfully',
+            'Info'
+          );
+        } catch (err) {
+          showToast(
+            state.language === 'hi' ? 'कार्य अपडेट विफल' : 'Work Update Failed',
+            err instanceof Error ? err.message : undefined,
+            'Info'
+          );
+          const fresh = await apiClient.getMunicipalWorks().catch(() => null);
+          if (fresh?.works) {
+            setState((prev) => ({ ...prev, achievements: fresh.works }));
+          }
         }
       })();
+      return;
     }
+    showToast(
+      state.language === 'hi' ? 'कार्य अपडेट हुआ' : 'Work Updated',
+      state.language === 'hi' ? 'नगरपालिका कार्य विवरण अद्यतित किया गया' : 'Municipal work updated successfully',
+      'Info'
+    );
   };
 
   const deleteAchievement: AppContextValue['deleteAchievement'] = (id) => {
@@ -1541,14 +1615,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...prev,
       achievements: prev.achievements.filter((a) => a.id !== id),
     }));
+    if (isLiveApiEnabled() && getTokens()) {
+      void apiClient
+        .deleteWork(id)
+        .then(() => {
+          showToast(
+            state.language === 'hi' ? 'कार्य हटाया गया' : 'Work Removed',
+            state.language === 'hi' ? 'रिकॉर्ड हटा दिया गया है' : 'Record removed successfully',
+            'Info'
+          );
+        })
+        .catch(async (err) => {
+          showToast(
+            state.language === 'hi' ? 'कार्य हटाने में त्रुटि' : 'Work Delete Failed',
+            err instanceof Error ? err.message : undefined,
+            'Info'
+          );
+          const fresh = await apiClient.getMunicipalWorks().catch(() => null);
+          if (fresh?.works) {
+            setState((prev) => ({ ...prev, achievements: fresh.works }));
+          }
+        });
+      return;
+    }
     showToast(
       state.language === 'hi' ? 'कार्य हटाया गया' : 'Work Removed',
       state.language === 'hi' ? 'रिकॉर्ड हटा दिया गया है' : 'Record removed successfully',
       'Info'
     );
-    if (isLiveApiEnabled() && getTokens()) {
-      void apiClient.deleteWork(id).catch(() => {});
-    }
   };
 
   const addNews: AppContextValue['addNews'] = (item) => {
@@ -1558,11 +1652,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...prev,
       news: [newNews, ...prev.news],
     }));
-    showToast(
-      state.language === 'hi' ? 'समाचार प्रकाशित' : 'News Published',
-      state.language === 'hi' ? 'नगर समाचार सफलतापूर्वक प्रकाशित हुआ' : 'News article published successfully',
-      'Info'
-    );
     if (isLiveApiEnabled() && getTokens()) {
       void (async () => {
         try {
@@ -1577,15 +1666,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               news: prev.news.map((n) => (n.id === newId ? { id: res.id, ...payload } : n)),
             }));
           }
-        } catch {
+          showToast(
+            state.language === 'hi' ? 'समाचार प्रकाशित' : 'News Published',
+            state.language === 'hi' ? 'नगर समाचार सफलतापूर्वक प्रकाशित हुआ' : 'News article published successfully',
+            'Info'
+          );
+        } catch (err) {
+          setState((prev) => ({
+            ...prev,
+            news: prev.news.filter((n) => n.id !== newId),
+          }));
           showToast(
             state.language === 'hi' ? 'समाचार सिंक विफल' : 'News Sync Failed',
-            undefined,
+            err instanceof Error ? err.message : undefined,
             'Info'
           );
         }
       })();
+      return;
     }
+    showToast(
+      state.language === 'hi' ? 'समाचार प्रकाशित' : 'News Published',
+      state.language === 'hi' ? 'नगर समाचार सफलतापूर्वक प्रकाशित हुआ' : 'News article published successfully',
+      'Info'
+    );
   };
 
   const updateNews: AppContextValue['updateNews'] = (id, patch) => {
@@ -1593,11 +1697,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...prev,
       news: prev.news.map((n) => (n.id === id ? { ...n, ...patch } : n)),
     }));
-    showToast(
-      state.language === 'hi' ? 'समाचार अपडेट हुआ' : 'News Updated',
-      state.language === 'hi' ? 'समाचार विवरण अद्यतित किया गया' : 'News article updated successfully',
-      'Info'
-    );
     if (isLiveApiEnabled() && getTokens()) {
       void (async () => {
         try {
@@ -1613,11 +1712,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ...prev,
             news: prev.news.map((n) => (n.id === id ? { ...n, ...nextPatch } : n)),
           }));
-        } catch {
-          // Ignore silent sync error
+          showToast(
+            state.language === 'hi' ? 'समाचार अपडेट हुआ' : 'News Updated',
+            state.language === 'hi' ? 'समाचार विवरण अद्यतित किया गया' : 'News article updated successfully',
+            'Info'
+          );
+        } catch (err) {
+          showToast(
+            state.language === 'hi' ? 'समाचार अपडेट विफल' : 'News Update Failed',
+            err instanceof Error ? err.message : undefined,
+            'Info'
+          );
+          const fresh = await apiClient.getCityNews().catch(() => null);
+          if (fresh?.news) {
+            setState((prev) => ({ ...prev, news: fresh.news }));
+          }
         }
       })();
+      return;
     }
+    showToast(
+      state.language === 'hi' ? 'समाचार अपडेट हुआ' : 'News Updated',
+      state.language === 'hi' ? 'समाचार विवरण अद्यतित किया गया' : 'News article updated successfully',
+      'Info'
+    );
   };
 
   const deleteNews: AppContextValue['deleteNews'] = (id) => {
@@ -1625,14 +1743,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...prev,
       news: prev.news.filter((n) => n.id !== id),
     }));
+    if (isLiveApiEnabled() && getTokens()) {
+      void apiClient
+        .deleteNews(id)
+        .then(() => {
+          showToast(
+            state.language === 'hi' ? 'समाचार हटाया गया' : 'News Removed',
+            state.language === 'hi' ? 'समाचार हटा दिया गया है' : 'News article removed successfully',
+            'Info'
+          );
+        })
+        .catch(async (err) => {
+          showToast(
+            state.language === 'hi' ? 'समाचार हटाने में त्रुटि' : 'Failed to Remove News',
+            err instanceof Error ? err.message : undefined,
+            'Info'
+          );
+          const fresh = await apiClient.getCityNews().catch(() => null);
+          if (fresh?.news) {
+            setState((prev) => ({ ...prev, news: fresh.news }));
+          }
+        });
+      return;
+    }
     showToast(
       state.language === 'hi' ? 'समाचार हटाया गया' : 'News Removed',
       state.language === 'hi' ? 'समाचार हटा दिया गया है' : 'News article removed successfully',
       'Info'
     );
-    if (isLiveApiEnabled() && getTokens()) {
-      void apiClient.deleteNews(id).catch(() => {});
-    }
   };
 
   const resetDemoData = () => {

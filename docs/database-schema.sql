@@ -197,7 +197,7 @@ CREATE TABLE news_articles (
   id TEXT PRIMARY KEY,
   title_hi TEXT NOT NULL,
   title_en TEXT NOT NULL,
-  category TEXT NOT NULL CHECK (category IN ('announcement', 'sanitation', 'water', 'temple', 'civic')),
+  category TEXT NOT NULL CHECK (category IN ('announcement', 'sanitation', 'water', 'temple', 'civic', 'alert')),
   category_label_hi TEXT NOT NULL,
   category_label_en TEXT NOT NULL,
   published_date DATE NOT NULL,

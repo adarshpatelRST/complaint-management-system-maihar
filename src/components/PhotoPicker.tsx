@@ -20,6 +20,7 @@ interface PhotoPickerProps {
   mode: 'before' | 'after' | 'app';
   error?: string;
   cameraOnly?: boolean;
+  hideCameraFallback?: boolean;
 }
 
 export const PhotoPicker: React.FC<PhotoPickerProps> = ({
@@ -28,6 +29,7 @@ export const PhotoPicker: React.FC<PhotoPickerProps> = ({
   mode,
   error,
   cameraOnly = false,
+  hideCameraFallback = false,
 }) => {
   const { t, language } = useApp();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -386,7 +388,7 @@ export const PhotoPicker: React.FC<PhotoPickerProps> = ({
           )}
 
           {/* Fallback button if WebRTC is not supported or browser prompts */}
-          {cameraOnly && (
+          {cameraOnly && !hideCameraFallback && (
             <div className="flex justify-center pt-0.5">
               <button
                 type="button"
@@ -401,7 +403,7 @@ export const PhotoPicker: React.FC<PhotoPickerProps> = ({
                 </span>
               </button>
             </div>
-          )}
+          )} 
         </div>
       )}
 

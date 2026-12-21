@@ -319,7 +319,7 @@ export const JcbBookingView: React.FC<JcbBookingViewProps> = ({ onBack }) => {
               <label className="flex items-center gap-1.5 text-xs font-bold text-[var(--mnp-text)]">
                 <MapPin className="w-4 h-4 text-amber-600" />
                 <span>
-                  {language === 'hi' ? 'कार्यस्थल लोकेशन (GPS द्वारा स्वतः)' : 'Worksite GPS Location'} *
+                  {language === 'hi' ? 'कार्यस्थल लोकेशन (GPS द्वारा स्वतः)' : 'Worksite GPS Location'} <span className="text-red-500">*</span>
                 </span>
               </label>
 
@@ -393,7 +393,7 @@ export const JcbBookingView: React.FC<JcbBookingViewProps> = ({ onBack }) => {
           {/* Section 2: Machinery Selection */}
           <div className={`${UI.card} p-4 space-y-2.5`}>
             <label className="block text-xs font-bold text-[var(--mnp-text)]">
-              {language === 'hi' ? 'आवश्यक मशीनरी का प्रकार चुनें *' : 'Select Machinery Type *'}
+              {language === 'hi' ? 'आवश्यक मशीनरी का प्रकार चुनें' : 'Select Machinery Type'} <span className="text-red-500">*</span>
             </label>
 
             <div className="grid grid-cols-3 gap-2">
@@ -449,7 +449,7 @@ export const JcbBookingView: React.FC<JcbBookingViewProps> = ({ onBack }) => {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="block text-xs font-bold text-[var(--mnp-text)]">
-                  {language === 'hi' ? 'कार्य की तारीख *' : 'Work Date *'}
+                  {language === 'hi' ? 'कार्य की तारीख' : 'Work Date'} <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="date"
@@ -463,7 +463,7 @@ export const JcbBookingView: React.FC<JcbBookingViewProps> = ({ onBack }) => {
 
               <div className="space-y-1">
                 <label className="block text-xs font-bold text-[var(--mnp-text)]">
-                  {language === 'hi' ? 'शिफ्ट चुनें *' : 'Work Shift *'}
+                  {language === 'hi' ? 'शिफ्ट चुनें' : 'Work Shift'} <span className="text-red-500">*</span>
                 </label>
                 <select
                   value={shift}
@@ -487,7 +487,7 @@ export const JcbBookingView: React.FC<JcbBookingViewProps> = ({ onBack }) => {
             <div className="grid grid-cols-2 gap-3 pt-1">
               <div className="space-y-1">
                 <label className="block text-xs font-bold text-[var(--mnp-text)]">
-                  {language === 'hi' ? 'कार्य का प्रकार *' : 'Nature of Work *'}
+                  {language === 'hi' ? 'कार्य का प्रकार' : 'Nature of Work'} <span className="text-red-500">*</span>
                 </label>
                 <select
                   value={workType}
@@ -514,7 +514,7 @@ export const JcbBookingView: React.FC<JcbBookingViewProps> = ({ onBack }) => {
 
               <div className="space-y-1">
                 <label className="block text-xs font-bold text-[var(--mnp-text)]">
-                  {language === 'hi' ? 'अनुमानित अवधि *' : 'Estimated Duration *'}
+                  {language === 'hi' ? 'अनुमानित अवधि' : 'Estimated Duration'} <span className="text-red-500">*</span>
                 </label>
                 <select
                   value={durationHours}

@@ -1,5 +1,5 @@
 import bcrypt from 'bcryptjs';
-import { Router } from 'express';
+import { Response, Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { requireAuth, requireEmployeeRoles } from '../middleware/auth.js';
@@ -143,7 +143,33 @@ officerRoutes.post(
   }
 );
 
-// Admin: Manage Employees
+// Admin: Manage Employees & Shared Admin DB Error Helper
+function handleAdminDbError(err: unknown, res: Response, fallbackMsg = 'Database operation failed.') {
+  const pgErr = err as { code?: string; constraint?: string; detail?: string; message?: string };
+  if (pgErr?.code === '23505') {
+    if (pgErr.constraint === 'employees_mobile_key' || pgErr.detail?.includes('(mobile)')) {
+      res.status(409).json({ error: 'An employee with this mobile number already exists.' });
+      return;
+    }
+    if (pgErr.constraint === 'employees_emp_code_key' || pgErr.detail?.includes('(emp_code)')) {
+      res.status(409).json({ error: 'An employee with this employee code already exists.' });
+      return;
+    }
+    res.status(409).json({ error: 'Duplicate record already exists.' });
+    return;
+  }
+  if (pgErr?.code === '23503') {
+    res.status(409).json({ error: 'Record is linked to existing entries and cannot be deleted.' });
+    return;
+  }
+  if (pgErr?.code === '23514' || pgErr?.code === '23502' || pgErr?.code === '22P02') {
+    res.status(400).json({ error: pgErr.message || 'Invalid field value or constraint violation.' });
+    return;
+  }
+  console.error('[Admin DB Error]', err);
+  res.status(500).json({ error: fallbackMsg });
+}
+
 officerRoutes.get('/admin/employees', requireEmployeeRoles('admin', 'cmo', 'mayor', 'dept_officer'), async (_req, res) => {
   const rows = await query(
     `SELECT id, emp_code AS "empCode", name_hi AS "nameHi", name_en AS "nameEn", mobile, role, department_id AS department, active FROM employees ORDER BY created_at ASC`
@@ -168,199 +194,335 @@ officerRoutes.post('/admin/employees', requireEmployeeRoles('admin'), async (req
   }
 
   const d = parsed.data;
-  const hash = await bcrypt.hash(d.password, 10);
-  const inserted = await query(
-    `INSERT INTO employees (emp_code, name_hi, name_en, mobile, role, department_id, password_hash)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)
-     RETURNING id, emp_code AS "empCode", name_hi AS "nameHi", name_en AS "nameEn", mobile, role, department_id AS department, active`,
-    [d.empCode.trim().toUpperCase(), d.nameHi.trim(), d.nameEn.trim(), d.mobile, d.role, d.department, hash]
-  );
-  res.status(201).json({ employee: inserted.rows[0] });
+  try {
+    const hash = await bcrypt.hash(d.password, 10);
+    const inserted = await query(
+      `INSERT INTO employees (emp_code, name_hi, name_en, mobile, role, department_id, password_hash)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       RETURNING id, emp_code AS "empCode", name_hi AS "nameHi", name_en AS "nameEn", mobile, role, department_id AS department, active`,
+      [d.empCode.trim().toUpperCase(), d.nameHi.trim(), d.nameEn.trim(), d.mobile, d.role, d.department, hash]
+    );
+    res.status(201).json({ employee: inserted.rows[0] });
+  } catch (err) {
+    handleAdminDbError(err, res, 'Failed to create employee record.');
+  }
 });
 
 officerRoutes.patch('/admin/employees/:id', requireEmployeeRoles('admin'), async (req, res) => {
   const b = req.body || {};
-  const passwordHash = typeof b.password === 'string' && b.password.length >= 4
-    ? await bcrypt.hash(b.password, 10)
-    : null;
+  try {
+    const passwordHash = typeof b.password === 'string' && b.password.length >= 4
+      ? await bcrypt.hash(b.password, 10)
+      : null;
 
-  const updated = await query(
-    `UPDATE employees
-     SET name_hi = COALESCE($1, name_hi),
-         name_en = COALESCE($2, name_en),
-         mobile = COALESCE($3, mobile),
-         role = COALESCE($4, role),
-         department_id = COALESCE($5, department_id),
-         active = COALESCE($6, active),
-         password_hash = COALESCE($7, password_hash),
-         updated_at = NOW()
-     WHERE id = $8
-     RETURNING id, emp_code AS "empCode", name_hi AS "nameHi", name_en AS "nameEn", mobile, role, department_id AS department, active`,
-    [b.nameHi || null, b.nameEn || null, b.mobile || null, b.role || null, b.department || null, typeof b.active === 'boolean' ? b.active : null, passwordHash, req.params.id]
-  );
-  res.json({ employee: updated.rows[0] || null });
+    const updated = await query(
+      `UPDATE employees
+       SET name_hi = COALESCE($1, name_hi),
+           name_en = COALESCE($2, name_en),
+           mobile = COALESCE($3, mobile),
+           role = COALESCE($4, role),
+           department_id = COALESCE($5, department_id),
+           active = COALESCE($6, active),
+           password_hash = COALESCE($7, password_hash),
+           updated_at = NOW()
+       WHERE id = $8
+       RETURNING id, emp_code AS "empCode", name_hi AS "nameHi", name_en AS "nameEn", mobile, role, department_id AS department, active`,
+      [b.nameHi || null, b.nameEn || null, b.mobile || null, b.role || null, b.department || null, typeof b.active === 'boolean' ? b.active : null, passwordHash, req.params.id]
+    );
+    res.json({ employee: updated.rows[0] || null });
+  } catch (err) {
+    handleAdminDbError(err, res, 'Failed to update employee record.');
+  }
 });
 
 officerRoutes.delete('/admin/employees/:id', requireEmployeeRoles('admin'), async (req, res) => {
-  await query(`DELETE FROM employees WHERE id = $1`, [req.params.id]);
-  res.json({ ok: true });
+  try {
+    await query(`DELETE FROM employees WHERE id = $1`, [req.params.id]);
+    res.json({ ok: true });
+  } catch (err) {
+    handleAdminDbError(err, res, 'Failed to delete employee record.');
+  }
 });
 
 // Admin: Manage Municipal Works ("नगरपालिका द्वारा किये गए कार्य")
+const workCategorySchema = z.enum(['roads', 'sanitation', 'water', 'pilgrim', 'beautification', 'energy']);
+const optionalPhotoSchema = z
+  .string()
+  .trim()
+  .refine((val) => val === '' || /^(https?:\/\/|\/|data:image\/)/i.test(val), {
+    message: 'Photo URL must start with http://, https://, /, or data:image/',
+  })
+  .optional()
+  .nullable();
+
 officerRoutes.post('/admin/works', requireEmployeeRoles('admin'), async (req, res) => {
-  const b = req.body;
+  const schema = z.object({
+    titleHi: z.string().trim().min(2, 'Hindi title is required'),
+    titleEn: z.string().trim().min(2, 'English title is required'),
+    category: workCategorySchema,
+    categoryLabelHi: z.string().trim().min(1),
+    categoryLabelEn: z.string().trim().min(1),
+    descriptionHi: z.string().optional(),
+    descriptionEn: z.string().optional(),
+    completionDate: z.string().optional(),
+    ward: z.number().int().min(1).max(30).optional().nullable(),
+    wardNameHi: z.string().optional().nullable(),
+    wardNameEn: z.string().optional().nullable(),
+    budget: z.string().optional().nullable(),
+    keyMetric: z.object({ value: z.string(), labelHi: z.string(), labelEn: z.string() }).optional().nullable(),
+    photoBefore: optionalPhotoSchema,
+    photoAfter: optionalPhotoSchema,
+    photo: optionalPhotoSchema,
+    statusBadgeHi: z.string().optional(),
+    statusBadgeEn: z.string().optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid municipal work data' });
+    return;
+  }
+
+  const b = parsed.data;
   const id = `ACH-${Date.now()}`;
-  const inserted = await query(
-    `INSERT INTO municipal_works (
-      id, title_hi, title_en, category, category_label_hi, category_label_en,
-      description_hi, description_en, completion_date, ward_id, ward_name_hi, ward_name_en,
-      budget, key_metric_value, key_metric_label_hi, key_metric_label_en,
-      photo_before_url, photo_after_url, photo_url, status_badge_hi, status_badge_en
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
-    RETURNING id`,
-    [
-      id, b.titleHi, b.titleEn, b.category, b.categoryLabelHi, b.categoryLabelEn,
-      b.descriptionHi || '', b.descriptionEn || '', b.completionDate || '', b.ward || null,
-      b.wardNameHi || null, b.wardNameEn || null, b.budget || null,
-      b.keyMetric?.value || null, b.keyMetric?.labelHi || null, b.keyMetric?.labelEn || null,
-      b.photoBefore || null, b.photoAfter || null, b.photo || null,
-      b.statusBadgeHi || 'कार्य पूर्ण', b.statusBadgeEn || 'Completed',
-    ]
-  );
-  res.status(201).json({ id: inserted.rows[0].id });
+  try {
+    const inserted = await query(
+      `INSERT INTO municipal_works (
+        id, title_hi, title_en, category, category_label_hi, category_label_en,
+        description_hi, description_en, completion_date, ward_id, ward_name_hi, ward_name_en,
+        budget, key_metric_value, key_metric_label_hi, key_metric_label_en,
+        photo_before_url, photo_after_url, photo_url, status_badge_hi, status_badge_en
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
+      RETURNING id`,
+      [
+        id, b.titleHi, b.titleEn, b.category, b.categoryLabelHi, b.categoryLabelEn,
+        b.descriptionHi?.trim() || '', b.descriptionEn?.trim() || '', b.completionDate || '', b.ward ?? null,
+        b.wardNameHi || null, b.wardNameEn || null, b.budget || null,
+        b.keyMetric?.value || null, b.keyMetric?.labelHi || null, b.keyMetric?.labelEn || null,
+        b.photoBefore || null, b.photoAfter || null, b.photo || null,
+        b.statusBadgeHi || 'कार्य पूर्ण', b.statusBadgeEn || 'Completed',
+      ]
+    );
+    res.status(201).json({ id: inserted.rows[0].id });
+  } catch (err) {
+    handleAdminDbError(err, res, 'Failed to create municipal work.');
+  }
 });
 
 officerRoutes.patch('/admin/works/:id', requireEmployeeRoles('admin'), async (req, res) => {
   const b = req.body || {};
-  await query(
-    `UPDATE municipal_works
-     SET title_hi = COALESCE($1, title_hi),
-         title_en = COALESCE($2, title_en),
-         category = COALESCE($3, category),
-         category_label_hi = COALESCE($4, category_label_hi),
-         category_label_en = COALESCE($5, category_label_en),
-         description_hi = COALESCE($6, description_hi),
-         description_en = COALESCE($7, description_en),
-         completion_date = COALESCE($8, completion_date),
-         ward_id = COALESCE($9, ward_id),
-         budget = COALESCE($10, budget),
-         photo_before_url = COALESCE($11, photo_before_url),
-         photo_after_url = COALESCE($12, photo_after_url),
-         photo_url = COALESCE($13, photo_url),
-         status_badge_hi = COALESCE($14, status_badge_hi),
-         status_badge_en = COALESCE($15, status_badge_en),
-         updated_at = NOW()
-     WHERE id = $16`,
-    [
-      b.titleHi || null, b.titleEn || null, b.category || null,
-      b.categoryLabelHi || null, b.categoryLabelEn || null,
-      b.descriptionHi || null, b.descriptionEn || null, b.completionDate || null,
-      b.ward ?? null, b.budget || null,
-      b.photoBefore || null, b.photoAfter || null, b.photo || null,
-      b.statusBadgeHi || null, b.statusBadgeEn || null,
-      req.params.id,
-    ]
-  );
-  res.json({ ok: true });
+  try {
+    await query(
+      `UPDATE municipal_works
+       SET title_hi = COALESCE($1, title_hi),
+           title_en = COALESCE($2, title_en),
+           category = COALESCE($3, category),
+           category_label_hi = COALESCE($4, category_label_hi),
+           category_label_en = COALESCE($5, category_label_en),
+           description_hi = COALESCE($6, description_hi),
+           description_en = COALESCE($7, description_en),
+           completion_date = COALESCE($8, completion_date),
+           ward_id = COALESCE($9, ward_id),
+           budget = COALESCE($10, budget),
+           photo_before_url = COALESCE($11, photo_before_url),
+           photo_after_url = COALESCE($12, photo_after_url),
+           photo_url = COALESCE($13, photo_url),
+           status_badge_hi = COALESCE($14, status_badge_hi),
+           status_badge_en = COALESCE($15, status_badge_en),
+           updated_at = NOW()
+       WHERE id = $16`,
+      [
+        b.titleHi || null, b.titleEn || null, b.category || null,
+        b.categoryLabelHi || null, b.categoryLabelEn || null,
+        b.descriptionHi || null, b.descriptionEn || null, b.completionDate || null,
+        b.ward ?? null, b.budget || null,
+        b.photoBefore || null, b.photoAfter || null, b.photo || null,
+        b.statusBadgeHi || null, b.statusBadgeEn || null,
+        req.params.id,
+      ]
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    handleAdminDbError(err, res, 'Failed to update municipal work.');
+  }
 });
 
 officerRoutes.delete('/admin/works/:id', requireEmployeeRoles('admin'), async (req, res) => {
-  await query(`DELETE FROM municipal_works WHERE id = $1`, [req.params.id]);
-  res.json({ ok: true });
+  try {
+    await query(`DELETE FROM municipal_works WHERE id = $1`, [req.params.id]);
+    res.json({ ok: true });
+  } catch (err) {
+    handleAdminDbError(err, res, 'Failed to delete municipal work.');
+  }
 });
 
 // Admin: Manage City News ("नगर समाचार अपडेट")
+const newsCategorySchema = z.enum(['announcement', 'sanitation', 'water', 'temple', 'civic', 'alert']);
+
 officerRoutes.post('/admin/news', requireEmployeeRoles('admin'), async (req, res) => {
-  const b = req.body;
+  const schema = z.object({
+    titleHi: z.string().trim().min(2, 'Hindi title must be at least 2 characters'),
+    titleEn: z.string().trim().min(2, 'English title must be at least 2 characters'),
+    category: newsCategorySchema,
+    categoryLabelHi: z.string().trim().min(1),
+    categoryLabelEn: z.string().trim().min(1),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Publish date must be in YYYY-MM-DD format').optional(),
+    timeHi: z.string().optional(),
+    timeEn: z.string().optional(),
+    isToday: z.boolean().optional(),
+    isBreaking: z.boolean().optional(),
+    summaryHi: z.string().trim().min(2, 'Hindi summary must be at least 2 characters'),
+    summaryEn: z.string().trim().min(2, 'English summary must be at least 2 characters'),
+    contentHi: z.string().optional(),
+    contentEn: z.string().optional(),
+    sourceDeptHi: z.string().optional(),
+    sourceDeptEn: z.string().optional(),
+    photo: optionalPhotoSchema,
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid news article data' });
+    return;
+  }
+
+  const b = parsed.data;
   const id = `NEWS-${Date.now()}`;
-  const inserted = await query(
-    `INSERT INTO news_articles (
-      id, title_hi, title_en, category, category_label_hi, category_label_en,
-      published_date, time_hi, time_en, is_today, is_breaking,
-      summary_hi, summary_en, content_hi, content_en, source_dept_hi, source_dept_en, photo_url
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
-    RETURNING id`,
-    [
-      id, b.titleHi, b.titleEn, b.category, b.categoryLabelHi, b.categoryLabelEn,
-      b.date || new Date().toISOString().slice(0, 10), b.timeHi || 'आज', b.timeEn || 'Today',
-      Boolean(b.isToday), Boolean(b.isBreaking), b.summaryHi || '', b.summaryEn || '',
-      b.contentHi || '', b.contentEn || '', b.sourceDeptHi || '', b.sourceDeptEn || '', b.photo || null,
-    ]
-  );
-  res.status(201).json({ id: inserted.rows[0].id });
+  try {
+    const inserted = await query(
+      `INSERT INTO news_articles (
+        id, title_hi, title_en, category, category_label_hi, category_label_en,
+        published_date, time_hi, time_en, is_today, is_breaking,
+        summary_hi, summary_en, content_hi, content_en, source_dept_hi, source_dept_en, photo_url
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+      RETURNING id`,
+      [
+        id, b.titleHi, b.titleEn, b.category, b.categoryLabelHi, b.categoryLabelEn,
+        b.date || new Date().toISOString().slice(0, 10), b.timeHi || 'आज', b.timeEn || 'Today',
+        Boolean(b.isToday), Boolean(b.isBreaking), b.summaryHi, b.summaryEn,
+        b.contentHi?.trim() || b.summaryHi, b.contentEn?.trim() || b.summaryEn,
+        b.sourceDeptHi?.trim() || '', b.sourceDeptEn?.trim() || '', b.photo || null,
+      ]
+    );
+    res.status(201).json({ id: inserted.rows[0].id });
+  } catch (err) {
+    handleAdminDbError(err, res, 'Failed to publish news article.');
+  }
 });
 
 officerRoutes.patch('/admin/news/:id', requireEmployeeRoles('admin'), async (req, res) => {
-  const b = req.body || {};
-  await query(
-    `UPDATE news_articles
-     SET title_hi = COALESCE($1, title_hi),
-         title_en = COALESCE($2, title_en),
-         category = COALESCE($3, category),
-         category_label_hi = COALESCE($4, category_label_hi),
-         category_label_en = COALESCE($5, category_label_en),
-         is_today = COALESCE($6, is_today),
-         is_breaking = COALESCE($7, is_breaking),
-         summary_hi = COALESCE($8, summary_hi),
-         summary_en = COALESCE($9, summary_en),
-         content_hi = COALESCE($10, content_hi),
-         content_en = COALESCE($11, content_en),
-         source_dept_hi = COALESCE($12, source_dept_hi),
-         source_dept_en = COALESCE($13, source_dept_en),
-         photo_url = COALESCE($14, photo_url),
-         updated_at = NOW()
-     WHERE id = $15`,
-    [
-      b.titleHi || null, b.titleEn || null, b.category || null,
-      b.categoryLabelHi || null, b.categoryLabelEn || null,
-      typeof b.isToday === 'boolean' ? b.isToday : null,
-      typeof b.isBreaking === 'boolean' ? b.isBreaking : null,
-      b.summaryHi || null, b.summaryEn || null,
-      b.contentHi || null, b.contentEn || null,
-      b.sourceDeptHi || null, b.sourceDeptEn || null,
-      b.photo || null, req.params.id,
-    ]
-  );
-  res.json({ ok: true });
+  const schema = z.object({
+    titleHi: z.string().trim().min(2).optional(),
+    titleEn: z.string().trim().min(2).optional(),
+    category: newsCategorySchema.optional(),
+    categoryLabelHi: z.string().trim().min(1).optional(),
+    categoryLabelEn: z.string().trim().min(1).optional(),
+    isToday: z.boolean().optional(),
+    isBreaking: z.boolean().optional(),
+    summaryHi: z.string().trim().min(2).optional(),
+    summaryEn: z.string().trim().min(2).optional(),
+    contentHi: z.string().optional(),
+    contentEn: z.string().optional(),
+    sourceDeptHi: z.string().optional(),
+    sourceDeptEn: z.string().optional(),
+    photo: optionalPhotoSchema,
+  });
+  const parsed = schema.safeParse(req.body || {});
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid news update payload' });
+    return;
+  }
+
+  const b = parsed.data;
+  try {
+    await query(
+      `UPDATE news_articles
+       SET title_hi = COALESCE($1, title_hi),
+           title_en = COALESCE($2, title_en),
+           category = COALESCE($3, category),
+           category_label_hi = COALESCE($4, category_label_hi),
+           category_label_en = COALESCE($5, category_label_en),
+           is_today = COALESCE($6, is_today),
+           is_breaking = COALESCE($7, is_breaking),
+           summary_hi = COALESCE($8, summary_hi),
+           summary_en = COALESCE($9, summary_en),
+           content_hi = COALESCE($10, content_hi),
+           content_en = COALESCE($11, content_en),
+           source_dept_hi = COALESCE($12, source_dept_hi),
+           source_dept_en = COALESCE($13, source_dept_en),
+           photo_url = COALESCE($14, photo_url),
+           updated_at = NOW()
+       WHERE id = $15`,
+      [
+        b.titleHi || null, b.titleEn || null, b.category || null,
+        b.categoryLabelHi || null, b.categoryLabelEn || null,
+        typeof b.isToday === 'boolean' ? b.isToday : null,
+        typeof b.isBreaking === 'boolean' ? b.isBreaking : null,
+        b.summaryHi || null, b.summaryEn || null,
+        b.contentHi || null, b.contentEn || null,
+        b.sourceDeptHi || null, b.sourceDeptEn || null,
+        b.photo || null, req.params.id,
+      ]
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    handleAdminDbError(err, res, 'Failed to update news article.');
+  }
 });
 
 officerRoutes.delete('/admin/news/:id', requireEmployeeRoles('admin'), async (req, res) => {
-  await query(`DELETE FROM news_articles WHERE id = $1`, [req.params.id]);
-  res.json({ ok: true });
+  try {
+    await query(`DELETE FROM news_articles WHERE id = $1`, [req.params.id]);
+    res.json({ ok: true });
+  } catch (err) {
+    handleAdminDbError(err, res, 'Failed to delete news article.');
+  }
 });
 
 // Admin: Manage Official Notices
 officerRoutes.post('/admin/notices', requireEmployeeRoles('admin'), async (req, res) => {
   const b = req.body || {};
   const id = `NOT-${Date.now()}`;
-  await query(
-    `INSERT INTO notices (id, title_hi, title_en, body_hi, body_en, notice_date, department_hi, department_en, type)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-    [id, b.titleHi, b.titleEn, b.bodyHi, b.bodyEn, b.date || new Date().toISOString().slice(0, 10), b.departmentHi || '', b.departmentEn || '', b.type || 'general']
-  );
-  res.status(201).json({ id });
+  const normalizedType = b.type === 'notice' ? 'general' : (b.type || 'general');
+  try {
+    await query(
+      `INSERT INTO notices (id, title_hi, title_en, body_hi, body_en, notice_date, department_hi, department_en, type)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [id, b.titleHi, b.titleEn, b.bodyHi, b.bodyEn, b.date || new Date().toISOString().slice(0, 10), b.departmentHi || '', b.departmentEn || '', normalizedType]
+    );
+    res.status(201).json({ id });
+  } catch (err) {
+    handleAdminDbError(err, res, 'Failed to create notice.');
+  }
 });
 
 officerRoutes.patch('/admin/notices/:id', requireEmployeeRoles('admin'), async (req, res) => {
   const b = req.body || {};
-  await query(
-    `UPDATE notices
-     SET title_hi = COALESCE($1, title_hi),
-         title_en = COALESCE($2, title_en),
-         body_hi = COALESCE($3, body_hi),
-         body_en = COALESCE($4, body_en),
-         department_hi = COALESCE($5, department_hi),
-         department_en = COALESCE($6, department_en),
-         type = COALESCE($7, type)
-     WHERE id = $8`,
-    [b.titleHi || null, b.titleEn || null, b.bodyHi || null, b.bodyEn || null, b.departmentHi || null, b.departmentEn || null, b.type || null, req.params.id]
-  );
-  res.json({ ok: true });
+  const normalizedType = b.type === 'notice' ? 'general' : (b.type || null);
+  try {
+    await query(
+      `UPDATE notices
+       SET title_hi = COALESCE($1, title_hi),
+           title_en = COALESCE($2, title_en),
+           body_hi = COALESCE($3, body_hi),
+           body_en = COALESCE($4, body_en),
+           department_hi = COALESCE($5, department_hi),
+           department_en = COALESCE($6, department_en),
+           type = COALESCE($7, type)
+       WHERE id = $8`,
+      [b.titleHi || null, b.titleEn || null, b.bodyHi || null, b.bodyEn || null, b.departmentHi || null, b.departmentEn || null, normalizedType, req.params.id]
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    handleAdminDbError(err, res, 'Failed to update notice.');
+  }
 });
 
 officerRoutes.delete('/admin/notices/:id', requireEmployeeRoles('admin'), async (req, res) => {
-  await query(`DELETE FROM notices WHERE id = $1`, [req.params.id]);
-  res.json({ ok: true });
+  try {
+    await query(`DELETE FROM notices WHERE id = $1`, [req.params.id]);
+    res.json({ ok: true });
+  } catch (err) {
+    handleAdminDbError(err, res, 'Failed to delete notice.');
+  }
 });
 
 // Admin: Update Temple Live Feed

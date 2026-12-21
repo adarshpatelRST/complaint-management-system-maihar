@@ -311,7 +311,7 @@ export const WaterTankerBookingView: React.FC<WaterTankerBookingViewProps> = ({ 
               <label className="flex items-center gap-1.5 text-xs font-bold text-[var(--mnp-text)]">
                 <MapPin className="w-4 h-4 text-[var(--mnp-primary)]" />
                 <span>
-                  {language === 'hi' ? 'डिलीवरी स्थान (GPS द्वारा स्वतः)' : 'Delivery Location (Auto GPS)'} *
+                  {language === 'hi' ? 'डिलीवरी स्थान (GPS द्वारा स्वतः)' : 'Delivery Location (Auto GPS)'} <span className="text-red-500">*</span>
                 </span>
               </label>
 
@@ -385,7 +385,7 @@ export const WaterTankerBookingView: React.FC<WaterTankerBookingViewProps> = ({ 
           {/* Section 2: Tanker Capacity Selection */}
           <div className={`${UI.card} p-4 space-y-2.5`}>
             <label className="block text-xs font-bold text-[var(--mnp-text)]">
-              {language === 'hi' ? 'टैंकर क्षमता चुनें *' : 'Select Tanker Capacity *'}
+              {language === 'hi' ? 'टैंकर क्षमता चुनें' : 'Select Tanker Capacity'} <span className="text-red-500">*</span>
             </label>
 
             <div className="grid grid-cols-3 gap-2">
@@ -423,7 +423,7 @@ export const WaterTankerBookingView: React.FC<WaterTankerBookingViewProps> = ({ 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="block text-xs font-bold text-[var(--mnp-text)]">
-                  {language === 'hi' ? 'डिलीवरी तारीख *' : 'Delivery Date *'}
+                  {language === 'hi' ? 'डिलीवरी तारीख' : 'Delivery Date'} <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="date"
@@ -437,7 +437,7 @@ export const WaterTankerBookingView: React.FC<WaterTankerBookingViewProps> = ({ 
 
               <div className="space-y-1">
                 <label className="block text-xs font-bold text-[var(--mnp-text)]">
-                  {language === 'hi' ? 'समय स्लॉट *' : 'Time Slot *'}
+                  {language === 'hi' ? 'समय स्लॉट' : 'Time Slot'} <span className="text-red-500">*</span>
                 </label>
                 <select
                   value={deliverySlot}
@@ -460,7 +460,7 @@ export const WaterTankerBookingView: React.FC<WaterTankerBookingViewProps> = ({ 
             {/* Purpose */}
             <div className="space-y-1 pt-1">
               <label className="block text-xs font-bold text-[var(--mnp-text)]">
-                {language === 'hi' ? 'टैंकर की आवश्यकता का कारण *' : 'Reason / Purpose *'}
+                {language === 'hi' ? 'टैंकर की आवश्यकता का कारण' : 'Reason / Purpose'} <span className="text-red-500">*</span>
               </label>
               <select
                 value={purpose}
