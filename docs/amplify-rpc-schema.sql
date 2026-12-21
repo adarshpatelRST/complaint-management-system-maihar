@@ -34,6 +34,17 @@ CREATE TABLE IF NOT EXISTS app_sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_app_sessions_user ON app_sessions (user_id, expires_at DESC);
 
+-- Ensure news_articles allows 'alert' category even on already-initialized databases.
+DO $$
+BEGIN
+  IF to_regclass('public.news_articles') IS NOT NULL THEN
+    ALTER TABLE news_articles DROP CONSTRAINT IF EXISTS news_articles_category_check;
+    ALTER TABLE news_articles
+      ADD CONSTRAINT news_articles_category_check
+      CHECK (category IN ('announcement', 'sanitation', 'water', 'temple', 'civic', 'alert'));
+  END IF;
+END $$;
+
 -- Lock down direct table access from PostgREST anon/authenticated roles so all
 -- access goes through audited SECURITY DEFINER RPCs below.
 DO $$
@@ -1355,7 +1366,10 @@ BEGIN
       description_hi = COALESCE(p_patch->>'descriptionHi', description_hi),
       description_en = COALESCE(p_patch->>'descriptionEn', description_en),
       completion_date = COALESCE(p_patch->>'completionDate', completion_date),
-      ward_id = COALESCE(NULLIF(p_patch->>'ward', '')::INTEGER, ward_id),
+      ward_id = CASE
+        WHEN p_patch ? 'ward' THEN NULLIF(p_patch->>'ward', '')::INTEGER
+        ELSE ward_id
+      END,
       budget = COALESCE(p_patch->>'budget', budget),
       photo_before_url = COALESCE(p_patch->>'photoBefore', photo_before_url),
       photo_after_url = COALESCE(p_patch->>'photoAfter', photo_after_url),

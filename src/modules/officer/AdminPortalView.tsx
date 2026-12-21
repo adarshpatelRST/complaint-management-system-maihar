@@ -314,7 +314,7 @@ export const AdminPortalView: React.FC = () => {
   };
 
   const isValidMediaUrl = (val: string) =>
-    !val.trim() || /^(https?:\/\/|\/|data:image\/)/i.test(val.trim());
+    !val.trim() || /^(https?:\/\/|\/|data:image\/|pgmedia:\/\/)/i.test(val.trim());
 
   const getWorkValidationError = (overrides?: {
     titleHi?: string;

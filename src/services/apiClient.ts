@@ -704,12 +704,16 @@ export const apiClient = {
   },
 
   updateWork(id: string, patch: Partial<AchievementItem>) {
+    const payload = {
+      ...patch,
+      ...('ward' in patch ? { ward: patch.ward ?? null } : {}),
+    };
     if (isAmplifyBackendMode()) {
       return amplifyRpc<{ ok: boolean }>('rpc_admin_update_work', {
         p_token: requireAccessToken(),
         p_id: id,
         p_patch: {
-          ...patch,
+          ...payload,
           ...(patch.photo !== undefined ? { photo: normalizePgMediaRef(patch.photo) } : {}),
           ...(patch.photoBefore !== undefined
             ? { photoBefore: normalizePgMediaRef(patch.photoBefore) }
@@ -722,7 +726,7 @@ export const apiClient = {
     }
     return apiRequest<{ ok: boolean }>(`/officer/admin/works/${id}`, {
       method: 'PATCH',
-      body: JSON.stringify(patch),
+      body: JSON.stringify(payload),
     });
   },
 

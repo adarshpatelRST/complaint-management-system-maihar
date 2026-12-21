@@ -249,7 +249,7 @@ const workCategorySchema = z.enum(['roads', 'sanitation', 'water', 'pilgrim', 'b
 const optionalPhotoSchema = z
   .string()
   .trim()
-  .refine((val) => val === '' || /^(https?:\/\/|\/|data:image\/)/i.test(val), {
+  .refine((val) => val === '' || /^(https?:\/\/|\/|data:image\/|pgmedia:\/\/)/i.test(val), {
     message: 'Photo URL must start with http://, https://, /, or data:image/',
   })
   .optional()
@@ -310,6 +310,8 @@ officerRoutes.post('/admin/works', requireEmployeeRoles('admin'), async (req, re
 
 officerRoutes.patch('/admin/works/:id', requireEmployeeRoles('admin'), async (req, res) => {
   const b = req.body || {};
+  const hasWardField = Object.prototype.hasOwnProperty.call(b, 'ward');
+  const nextWard = hasWardField ? (b.ward ?? null) : null;
   try {
     await query(
       `UPDATE municipal_works
@@ -321,20 +323,20 @@ officerRoutes.patch('/admin/works/:id', requireEmployeeRoles('admin'), async (re
            description_hi = COALESCE($6, description_hi),
            description_en = COALESCE($7, description_en),
            completion_date = COALESCE($8, completion_date),
-           ward_id = COALESCE($9, ward_id),
-           budget = COALESCE($10, budget),
-           photo_before_url = COALESCE($11, photo_before_url),
-           photo_after_url = COALESCE($12, photo_after_url),
-           photo_url = COALESCE($13, photo_url),
-           status_badge_hi = COALESCE($14, status_badge_hi),
-           status_badge_en = COALESCE($15, status_badge_en),
+           ward_id = CASE WHEN $9::BOOLEAN THEN $10::INTEGER ELSE ward_id END,
+           budget = COALESCE($11, budget),
+           photo_before_url = COALESCE($12, photo_before_url),
+           photo_after_url = COALESCE($13, photo_after_url),
+           photo_url = COALESCE($14, photo_url),
+           status_badge_hi = COALESCE($15, status_badge_hi),
+           status_badge_en = COALESCE($16, status_badge_en),
            updated_at = NOW()
-       WHERE id = $16`,
+       WHERE id = $17`,
       [
         b.titleHi || null, b.titleEn || null, b.category || null,
         b.categoryLabelHi || null, b.categoryLabelEn || null,
         b.descriptionHi || null, b.descriptionEn || null, b.completionDate || null,
-        b.ward ?? null, b.budget || null,
+        hasWardField, nextWard, b.budget || null,
         b.photoBefore || null, b.photoAfter || null, b.photo || null,
         b.statusBadgeHi || null, b.statusBadgeEn || null,
         req.params.id,
