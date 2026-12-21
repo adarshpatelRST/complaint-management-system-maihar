@@ -113,7 +113,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = mobile.replace(/\D/g, '');
-    if (cleaned.length !== 10) {
+    if (!/^[6-9]\d{9}$/.test(cleaned)) {
       setError(t.errInvalidMobile);
       return;
     }
