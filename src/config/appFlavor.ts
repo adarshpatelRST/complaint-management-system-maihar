@@ -17,6 +17,7 @@ export const BYPASS_OTP_CODE =
 
 export const API_CONFIG = {
   baseUrl: (import.meta.env.VITE_API_BASE_URL as string | undefined) || '',
+  amplifyApiKey: (import.meta.env.VITE_AMPLIFY_API_KEY as string | undefined)?.trim() || '',
   mapTileUrl:
     (import.meta.env.VITE_OSM_TILE_URL as string | undefined) ||
     'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -24,6 +25,11 @@ export const API_CONFIG = {
     (import.meta.env.VITE_NOMINATIM_URL as string | undefined) ||
     'https://nominatim.openstreetmap.org',
 };
+
+export function isAmplifyBackendMode(): boolean {
+  const url = API_CONFIG.baseUrl.trim().toLowerCase();
+  return Boolean(API_CONFIG.amplifyApiKey || url.includes('.backend.amplify.app'));
+}
 
 export function resolveInitialAppMode(persistedMode?: AppMode): AppMode {
   if (APP_FLAVOR === 'citizen') return 'citizen';

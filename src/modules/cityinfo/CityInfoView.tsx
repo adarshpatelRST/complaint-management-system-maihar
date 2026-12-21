@@ -12,6 +12,7 @@ import { E_NAGARPALIKA_PORTAL_URL } from '../../constants';
 import { UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
 import { formatDate } from '../../utils/format';
+import { openExternalUrl } from '../../utils/nativeBridge';
 
 export const CityInfoView: React.FC = () => {
   const { notices, contacts, wardDirectory, language, t, showToast } = useApp();
@@ -174,9 +175,7 @@ export const CityInfoView: React.FC = () => {
 
             <button
               type="button"
-              onClick={() =>
-                window.open(E_NAGARPALIKA_PORTAL_URL, '_blank', 'noopener,noreferrer')
-              }
+              onClick={() => void openExternalUrl(E_NAGARPALIKA_PORTAL_URL)}
               className={`${UI.btnPrimary} w-full text-xs flex items-center justify-center gap-2`}
             >
               <span>

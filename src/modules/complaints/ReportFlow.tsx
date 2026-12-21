@@ -20,6 +20,7 @@ import { useApp } from '../../store/AppContext';
 import { Complaint, ComplaintCategoryId } from '../../types';
 import { haversineKm } from '../../utils/format';
 import { reverseGeocode, GeocodeResult } from '../../utils/geocode';
+import { getCurrentGpsPosition } from '../../utils/nativeBridge';
 
 interface ReportFlowProps {
   onSuccessViewComplaint: (id: string) => void;
@@ -61,71 +62,53 @@ export const ReportFlow: React.FC<ReportFlowProps> = ({
   const selectedProblemConfig = PROBLEM_CATEGORIES.find((c) => c.id === category);
   const selectedWardObj = WARDS.find((w) => w.id === ward);
 
-  const detectGps = () => {
+  const detectGps = async () => {
     setGpsStatus('loading');
     setGpsError(null);
     setError('');
     setIsResolvingAddress(true);
 
-    if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
-      navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          const detectedLat = Number(pos.coords.latitude.toFixed(5));
-          const detectedLng = Number(pos.coords.longitude.toFixed(5));
-          setLat(detectedLat);
-          setLng(detectedLng);
-          if (pos.coords.accuracy) {
-            setAccuracy(Math.round(pos.coords.accuracy));
-          }
-          setGpsStatus('live');
+    try {
+      const pos = await getCurrentGpsPosition();
+      setLat(pos.lat);
+      setLng(pos.lng);
+      if (pos.accuracy) {
+        setAccuracy(pos.accuracy);
+      }
+      setGpsStatus('live');
 
-          try {
-            const geo = await reverseGeocode(detectedLat, detectedLng, language);
-            setGeocodeResult(geo);
-            setWard(geo.nearestWardId);
-            // Only set the captured physical address - no extra ward or test labels
-            setAutoAddress(geo.fullAddress);
-          } catch {
-            const fallbackWard = WARDS.find((w) => w.id === (citizen.ward || 4)) || WARDS[0];
-            setWard(fallbackWard.id);
-            setAutoAddress(`GPS: ${detectedLat}° N, ${detectedLng}° E`);
-          } finally {
-            setIsResolvingAddress(false);
-          }
-        },
-        (err) => {
-          setGpsStatus('error');
-          setIsResolvingAddress(false);
-          setLat(undefined);
-          setLng(undefined);
-          setAutoAddress('');
-          setGeocodeResult(null);
-          let msg =
-            language === 'hi'
-              ? 'GPS लोकेशन प्राप्त नहीं हो सकी। कृपया डिवाइस में GPS/स्थान सेवा चालू करें।'
-              : 'GPS location could not be fetched. Please turn on device location services.';
-          if (err.code === 1) {
-            msg =
-              language === 'hi'
-                ? 'लोकेशन अनुमति अस्वीकृत है। शिकायत दर्ज करने के लिए ब्राउज़र सेटिंग्स में लोकेशन की अनुमति दें।'
-                : 'Location permission denied. Please allow location access in your browser settings to report an issue.';
-          }
-          setGpsError(msg);
-        },
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-      );
-    } else {
+      try {
+        const geo = await reverseGeocode(pos.lat, pos.lng, language);
+        setGeocodeResult(geo);
+        setWard(geo.nearestWardId);
+        // Only set the captured physical address - no extra ward or test labels
+        setAutoAddress(geo.fullAddress);
+      } catch {
+        const fallbackWard = WARDS.find((w) => w.id === (citizen.ward || 4)) || WARDS[0];
+        setWard(fallbackWard.id);
+        setAutoAddress(`GPS: ${pos.lat}° N, ${pos.lng}° E`);
+      } finally {
+        setIsResolvingAddress(false);
+      }
+    } catch (err: unknown) {
       setGpsStatus('error');
       setIsResolvingAddress(false);
       setLat(undefined);
       setLng(undefined);
       setAutoAddress('');
       setGeocodeResult(null);
-      setGpsError(
+      const code = typeof err === 'object' && err !== null && 'code' in err ? (err as { code?: number }).code : undefined;
+      let msg =
         language === 'hi'
-          ? 'आपके डिवाइस/ब्राउज़र में GPS की सुविधा उपलब्ध नहीं है।'
-          : 'Geolocation is not supported by your browser.'
-      );
+          ? 'GPS लोकेशन प्राप्त नहीं हो सकी। कृपया डिवाइस में GPS/स्थान सेवा चालू करें।'
+          : 'GPS location could not be fetched. Please turn on device location services.';
+      if (code === 1) {
+        msg =
+          language === 'hi'
+            ? 'लोकेशन अनुमति अस्वीकृत है। शिकायत दर्ज करने के लिए सेटिंग्स में लोकेशन की अनुमति दें।'
+            : 'Location permission denied. Please allow location access in settings to report an issue.';
+      }
+      setGpsError(msg);
     }
   };
 

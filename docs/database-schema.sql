@@ -8,7 +8,7 @@ CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 -- -----------------------------------------------------------------------------
 -- 1. MASTER TABLES: WARDS & COMPLAINT CATEGORIES
 -- -----------------------------------------------------------------------------
-CREATE TABLE wards (
+CREATE TABLE IF NOT EXISTS wards (
   id INTEGER PRIMARY KEY,
   name_hi TEXT NOT NULL,
   name_en TEXT NOT NULL,
@@ -23,7 +23,7 @@ CREATE TABLE wards (
   active BOOLEAN NOT NULL DEFAULT TRUE
 );
 
-CREATE TABLE complaint_categories (
+CREATE TABLE IF NOT EXISTS complaint_categories (
   id TEXT PRIMARY KEY, -- water, handpump, streetlight, sanitation, roads, drainage, cattle, other, app_issue
   sla_hours INTEGER NOT NULL,
   label_hi TEXT NOT NULL,
@@ -36,7 +36,7 @@ CREATE TABLE complaint_categories (
 -- -----------------------------------------------------------------------------
 -- 2. CITIZENS & OTP SESSIONS
 -- -----------------------------------------------------------------------------
-CREATE TABLE citizens (
+CREATE TABLE IF NOT EXISTS citizens (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   mobile VARCHAR(10) UNIQUE NOT NULL,
   name TEXT NOT NULL,
@@ -46,7 +46,7 @@ CREATE TABLE citizens (
   deleted_at TIMESTAMPTZ -- soft delete for Play Store / App Store account deletion compliance
 );
 
-CREATE TABLE otp_sessions (
+CREATE TABLE IF NOT EXISTS otp_sessions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   mobile VARCHAR(10) NOT NULL,
   purpose TEXT NOT NULL CHECK (purpose IN ('citizen_login', 'citizen_register', 'officer_reset')),
@@ -56,12 +56,12 @@ CREATE TABLE otp_sessions (
   verified_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX idx_otp_sessions_mobile_created ON otp_sessions (mobile, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_otp_sessions_mobile_created ON otp_sessions (mobile, created_at DESC);
 
 -- -----------------------------------------------------------------------------
 -- 3. EMPLOYEES (OFFICERS, FIELD STAFF, CMO, MAYOR, ADMIN)
 -- -----------------------------------------------------------------------------
-CREATE TABLE employees (
+CREATE TABLE IF NOT EXISTS employees (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   emp_code VARCHAR(32) UNIQUE NOT NULL,
   name_hi TEXT NOT NULL,
@@ -78,7 +78,7 @@ CREATE TABLE employees (
 -- -----------------------------------------------------------------------------
 -- 4. COMPLAINTS & TIMELINE HISTORY
 -- -----------------------------------------------------------------------------
-CREATE TABLE complaints (
+CREATE TABLE IF NOT EXISTS complaints (
   id TEXT PRIMARY KEY, -- Format: MHR-YYYY-XXXX
   citizen_id UUID NOT NULL REFERENCES citizens(id),
   citizen_mobile VARCHAR(10) NOT NULL,
@@ -101,11 +101,11 @@ CREATE TABLE complaints (
   resolved_at TIMESTAMPTZ,
   closed_at TIMESTAMPTZ
 );
-CREATE INDEX idx_complaints_citizen_mobile ON complaints (citizen_mobile, created_at DESC);
-CREATE INDEX idx_complaints_category_status ON complaints (category_id, status);
-CREATE INDEX idx_complaints_assigned_to ON complaints (assigned_to, status);
+CREATE INDEX IF NOT EXISTS idx_complaints_citizen_mobile ON complaints (citizen_mobile, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_complaints_category_status ON complaints (category_id, status);
+CREATE INDEX IF NOT EXISTS idx_complaints_assigned_to ON complaints (assigned_to, status);
 
-CREATE TABLE complaint_history (
+CREATE TABLE IF NOT EXISTS complaint_history (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   complaint_id TEXT NOT NULL REFERENCES complaints(id) ON DELETE CASCADE,
   status TEXT NOT NULL,
@@ -114,12 +114,12 @@ CREATE TABLE complaint_history (
   actor_employee_id UUID REFERENCES employees(id),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX idx_complaint_history_cid ON complaint_history (complaint_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_complaint_history_cid ON complaint_history (complaint_id, created_at ASC);
 
 -- -----------------------------------------------------------------------------
 -- 5. WATER TANKER & JCB BOOKINGS
 -- -----------------------------------------------------------------------------
-CREATE TABLE water_tanker_bookings (
+CREATE TABLE IF NOT EXISTS water_tanker_bookings (
   id TEXT PRIMARY KEY, -- Format: TNK-YYYY-XXXX
   citizen_id UUID NOT NULL REFERENCES citizens(id),
   citizen_mobile VARCHAR(10) NOT NULL,
@@ -139,9 +139,9 @@ CREATE TABLE water_tanker_bookings (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX idx_tanker_citizen_mobile ON water_tanker_bookings (citizen_mobile, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tanker_citizen_mobile ON water_tanker_bookings (citizen_mobile, created_at DESC);
 
-CREATE TABLE jcb_bookings (
+CREATE TABLE IF NOT EXISTS jcb_bookings (
   id TEXT PRIMARY KEY, -- Format: JCB-YYYY-XXXX
   citizen_id UUID NOT NULL REFERENCES citizens(id),
   citizen_mobile VARCHAR(10) NOT NULL,
@@ -161,12 +161,12 @@ CREATE TABLE jcb_bookings (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX idx_jcb_citizen_mobile ON jcb_bookings (citizen_mobile, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_jcb_citizen_mobile ON jcb_bookings (citizen_mobile, created_at DESC);
 
 -- -----------------------------------------------------------------------------
 -- 6. MUNICIPAL WORKS, NEWS, NOTICES & PUBLIC INFO
 -- -----------------------------------------------------------------------------
-CREATE TABLE municipal_works (
+CREATE TABLE IF NOT EXISTS municipal_works (
   id TEXT PRIMARY KEY,
   title_hi TEXT NOT NULL,
   title_en TEXT NOT NULL,
@@ -193,7 +193,7 @@ CREATE TABLE municipal_works (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE TABLE news_articles (
+CREATE TABLE IF NOT EXISTS news_articles (
   id TEXT PRIMARY KEY,
   title_hi TEXT NOT NULL,
   title_en TEXT NOT NULL,
@@ -216,7 +216,7 @@ CREATE TABLE news_articles (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE TABLE notices (
+CREATE TABLE IF NOT EXISTS notices (
   id TEXT PRIMARY KEY,
   title_hi TEXT NOT NULL,
   title_en TEXT NOT NULL,
@@ -229,7 +229,7 @@ CREATE TABLE notices (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE TABLE temple_live_feed (
+CREATE TABLE IF NOT EXISTS temple_live_feed (
   id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
   crowd_level TEXT NOT NULL CHECK (crowd_level IN ('low', 'moderate', 'high')),
   wait_time_minutes INTEGER NOT NULL,
@@ -246,7 +246,7 @@ CREATE TABLE temple_live_feed (
 -- -----------------------------------------------------------------------------
 -- 7. POSTGRESQL BINARY MEDIA & FILE STORAGE (NO S3 REQUIRED)
 -- -----------------------------------------------------------------------------
-CREATE TABLE media_files (
+CREATE TABLE IF NOT EXISTS media_files (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   folder TEXT NOT NULL CHECK (folder IN ('complaints', 'works', 'news', 'general')),
   mime_type TEXT NOT NULL,
@@ -257,12 +257,12 @@ CREATE TABLE media_files (
   uploaded_by_id UUID,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX idx_media_files_folder_created ON media_files (folder, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_media_files_folder_created ON media_files (folder, created_at DESC);
 
 -- -----------------------------------------------------------------------------
 -- 8. NOTIFICATIONS & PUSH DEVICE TOKENS (FCM / APNs)
 -- -----------------------------------------------------------------------------
-CREATE TABLE device_push_tokens (
+CREATE TABLE IF NOT EXISTS device_push_tokens (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_type TEXT NOT NULL CHECK (user_type IN ('citizen', 'employee')),
   user_id UUID NOT NULL,
@@ -272,7 +272,7 @@ CREATE TABLE device_push_tokens (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE TABLE notifications (
+CREATE TABLE IF NOT EXISTS notifications (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   target_mobile VARCHAR(10),
   target_employee_id UUID REFERENCES employees(id),
@@ -285,9 +285,9 @@ CREATE TABLE notifications (
   is_read BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX idx_notifications_mobile ON notifications (target_mobile, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notifications_mobile ON notifications (target_mobile, created_at DESC);
 
-CREATE TABLE audit_logs (
+CREATE TABLE IF NOT EXISTS audit_logs (
   id BIGSERIAL PRIMARY KEY,
   actor_type TEXT NOT NULL,
   actor_id UUID,

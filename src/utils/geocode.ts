@@ -1,4 +1,4 @@
-import { API_CONFIG } from '../config/appFlavor';
+import { API_CONFIG, isAmplifyBackendMode } from '../config/appFlavor';
 import { MAIHAR_CENTER, WARDS } from '../constants';
 import { Language } from '../types';
 import { haversineKm } from './format';
@@ -46,8 +46,8 @@ export async function reverseGeocode(
   let resolvedPostcode = '';
   let resolvedFullAddress = '';
 
-  // Tier 0: Try AWS Backend Cached OSM Nominatim Proxy when VITE_API_BASE_URL is configured
-  if (API_CONFIG.baseUrl) {
+  // Tier 0: Try Express Backend Cached OSM Nominatim Proxy when running custom server/
+  if (API_CONFIG.baseUrl && !isAmplifyBackendMode()) {
     try {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 3500);

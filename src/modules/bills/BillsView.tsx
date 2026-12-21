@@ -10,6 +10,7 @@ import {
 import { ICON_CIRCLE_THEMES, UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
 import { E_NAGARPALIKA_PORTAL_URL } from '../../constants';
+import { openExternalUrl } from '../../utils/nativeBridge';
 
 // Official MP e-Nagarpalika portal view for Property & Water tax payments
 export const BillsView: React.FC = () => {
@@ -17,7 +18,7 @@ export const BillsView: React.FC = () => {
   const [showElecInfo, setShowElecInfo] = useState(false);
 
   const openOfficialPortal = () => {
-    window.open(E_NAGARPALIKA_PORTAL_URL, '_blank', 'noopener,noreferrer');
+    void openExternalUrl(E_NAGARPALIKA_PORTAL_URL);
   };
 
   return (

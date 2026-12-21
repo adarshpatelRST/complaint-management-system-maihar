@@ -42,6 +42,7 @@ import { useApp } from '../../store/AppContext';
 import { CitizenScreen, ComplaintCategoryId, PlaceTypeId } from '../../types';
 import { formatDate } from '../../utils/format';
 import { PROBLEM_CATEGORIES } from '../../constants/problemCategories';
+import { openExternalUrl } from '../../utils/nativeBridge';
 
 const SLIDE_IMAGES = [shardaTempleImg, ghantagharImg, cleanStreetImg, heritageGardenImg];
 
@@ -134,7 +135,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         id: 'tax',
         label: t.tilePayTax,
         onClick: () => {
-          window.open(E_NAGARPALIKA_PORTAL_URL, '_blank', 'noopener,noreferrer');
+          void openExternalUrl(E_NAGARPALIKA_PORTAL_URL);
         },
         icon: CreditCard,
         iconTint: ICON_CIRCLE_THEMES.indigo,

@@ -104,6 +104,18 @@ Open:
 - **Citizen Portal:** `http://localhost:3000`
 - **Officer / Admin Portal:** `http://localhost:3000/?portal=officer`
 
+#### Step 5 (Alternative): Start Both Frontend & Backend Together with PM2
+Instead of running two separate terminals, you can launch and manage both `maihar-api` and `maihar-web` together via PM2 (`ecosystem.config.cjs`):
+```bash
+# After configuring server/.env and root .env.local + running npm install & npm run db:init:
+npm run pm2:start        # Starts both maihar-api (port 4000) & maihar-web (port 3000)
+npm run pm2:status       # Check process status
+npm run pm2:logs         # Tail combined frontend + backend logs
+npm run pm2:restart      # Restart both services
+npm run pm2:stop         # Stop both services
+```
+- For production builds (`npm run build` at root and `npm run build` in `server/`), run `npm run pm2:start:prod`.
+
 ---
 
 ### 1.3 Option B — Frontend-Only Offline QA Mode (No Database / No Backend Needed)

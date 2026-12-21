@@ -1,0 +1,116 @@
+import { Capacitor } from '@capacitor/core';
+import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
+import { Geolocation } from '@capacitor/geolocation';
+import { Browser } from '@capacitor/browser';
+import { StatusBar, Style } from '@capacitor/status-bar';
+import { SplashScreen } from '@capacitor/splash-screen';
+
+export function isNativeApp(): boolean {
+  return Capacitor.isNativePlatform();
+}
+
+export async function initNativeShell(): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await StatusBar.setStyle({ style: Style.Dark });
+    await StatusBar.setBackgroundColor({ color: '#1976D2' });
+  } catch {
+    // Ignore on platforms where StatusBar API is unavailable
+  }
+  try {
+    await SplashScreen.hide();
+  } catch {
+    // Ignore if already hidden
+  }
+}
+
+/**
+ * Strictly opens device camera (never photo gallery) on native Android/iOS.
+ */
+export async function captureLiveCameraPhoto(): Promise<string> {
+  const perms = await Camera.checkPermissions();
+  if (perms.camera !== 'granted') {
+    const req = await Camera.requestPermissions({ permissions: ['camera'] });
+    if (req.camera !== 'granted') {
+      const err = new Error('Camera permission denied') as Error & { code?: number };
+      err.code = 1;
+      throw err;
+    }
+  }
+
+  const photo = await Camera.getPhoto({
+    source: CameraSource.Camera,
+    resultType: CameraResultType.DataUrl,
+    quality: 75,
+    width: 1280,
+    correctOrientation: true,
+    saveToGallery: false,
+  });
+
+  if (!photo.dataUrl) {
+    throw new Error('No photo captured');
+  }
+  return photo.dataUrl;
+}
+
+/**
+ * Fetches high-accuracy GPS coordinates via Capacitor Geolocation on native apps
+ * and falls back cleanly to browser navigator.geolocation on web.
+ */
+export async function getCurrentGpsPosition(): Promise<{
+  lat: number;
+  lng: number;
+  accuracy?: number;
+}> {
+  if (Capacitor.isNativePlatform()) {
+    const perms = await Geolocation.checkPermissions();
+    if (perms.location !== 'granted' && perms.coarseLocation !== 'granted') {
+      const req = await Geolocation.requestPermissions();
+      if (req.location !== 'granted' && req.coarseLocation !== 'granted') {
+        const err = new Error('Location permission denied') as Error & { code?: number };
+        err.code = 1;
+        throw err;
+      }
+    }
+
+    const pos = await Geolocation.getCurrentPosition({
+      enableHighAccuracy: true,
+      timeout: 12000,
+      maximumAge: 0,
+    });
+    return {
+      lat: Number(pos.coords.latitude.toFixed(5)),
+      lng: Number(pos.coords.longitude.toFixed(5)),
+      accuracy: pos.coords.accuracy ? Math.round(pos.coords.accuracy) : undefined,
+    };
+  }
+
+  return new Promise((resolve, reject) => {
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      const err = new Error('Geolocation not supported') as Error & { code?: number };
+      err.code = 0;
+      reject(err);
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        resolve({
+          lat: Number(pos.coords.latitude.toFixed(5)),
+          lng: Number(pos.coords.longitude.toFixed(5)),
+          accuracy: pos.coords.accuracy ? Math.round(pos.coords.accuracy) : undefined,
+        });
+      },
+      (err) => reject(err),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  });
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  if (Capacitor.isNativePlatform()) {
+    await Browser.open({ url });
+    return;
+  }
+  window.open(url, '_blank', 'noopener,noreferrer');
+}

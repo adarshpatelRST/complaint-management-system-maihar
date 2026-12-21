@@ -23,6 +23,7 @@ import { useApp } from '../../store/AppContext';
 import { JcbBooking } from '../../types';
 import { formatDateTime } from '../../utils/format';
 import { reverseGeocode } from '../../utils/geocode';
+import { getCurrentGpsPosition } from '../../utils/nativeBridge';
 
 interface JcbBookingViewProps {
   onBack?: () => void;
@@ -63,61 +64,47 @@ export const JcbBookingView: React.FC<JcbBookingViewProps> = ({ onBack }) => {
     detectGps();
   }, []);
 
-  const detectGps = () => {
+  const detectGps = async () => {
     setGpsStatus('loading');
     setGpsError(null);
     setFormError('');
     setIsResolvingAddress(true);
 
-    if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
-      navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          const detectedLat = Number(pos.coords.latitude.toFixed(5));
-          const detectedLng = Number(pos.coords.longitude.toFixed(5));
-          setLat(detectedLat);
-          setLng(detectedLng);
-          if (pos.coords.accuracy) {
-            setAccuracy(Math.round(pos.coords.accuracy));
-          }
-          setGpsStatus('live');
+    try {
+      const pos = await getCurrentGpsPosition();
+      setLat(pos.lat);
+      setLng(pos.lng);
+      if (pos.accuracy) {
+        setAccuracy(pos.accuracy);
+      }
+      setGpsStatus('live');
 
-          try {
-            const geo = await reverseGeocode(detectedLat, detectedLng, language);
-            setWard(geo.nearestWardId);
-            setWorksiteAddress(geo.fullAddress);
-          } catch {
-            const fallbackWard = WARDS.find((w) => w.id === (citizen.ward || 4)) || WARDS[0];
-            setWard(fallbackWard.id);
-            setWorksiteAddress(`GPS: ${detectedLat}° N, ${detectedLng}° E`);
-          } finally {
-            setIsResolvingAddress(false);
-          }
-        },
-        (err) => {
-          setGpsStatus('error');
-          setIsResolvingAddress(false);
-          let msg =
-            language === 'hi'
-              ? 'GPS लोकेशन प्राप्त नहीं हो सकी। कृपया लोकेशन सेवा चालू करें।'
-              : 'GPS location could not be fetched. Please enable location service.';
-          if (err.code === 1) {
-            msg =
-              language === 'hi'
-                ? 'लोकेशन अनुमति अस्वीकृत है। कार्यस्थल की सटीक लोकेशन हेतु कृपया अनुमति दें।'
-                : 'Location permission denied. Please allow location access for machinery dispatch.';
-          }
-          setGpsError(msg);
-        },
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-      );
-    } else {
+      try {
+        const geo = await reverseGeocode(pos.lat, pos.lng, language);
+        setWard(geo.nearestWardId);
+        setWorksiteAddress(geo.fullAddress);
+      } catch {
+        const fallbackWard = WARDS.find((w) => w.id === (citizen.ward || 4)) || WARDS[0];
+        setWard(fallbackWard.id);
+        setWorksiteAddress(`GPS: ${pos.lat}° N, ${pos.lng}° E`);
+      } finally {
+        setIsResolvingAddress(false);
+      }
+    } catch (err: unknown) {
       setGpsStatus('error');
       setIsResolvingAddress(false);
-      setGpsError(
+      const code = typeof err === 'object' && err !== null && 'code' in err ? (err as { code?: number }).code : undefined;
+      let msg =
         language === 'hi'
-          ? 'आपके ब्राउज़र में GPS सेवा समर्थित नहीं है।'
-          : 'Geolocation not supported by your browser.'
-      );
+          ? 'GPS लोकेशन प्राप्त नहीं हो सकी। कृपया लोकेशन सेवा चालू करें।'
+          : 'GPS location could not be fetched. Please enable location service.';
+      if (code === 1) {
+        msg =
+          language === 'hi'
+            ? 'लोकेशन अनुमति अस्वीकृत है। कार्यस्थल की सटीक लोकेशन हेतु कृपया अनुमति दें।'
+            : 'Location permission denied. Please allow location access for machinery dispatch.';
+      }
+      setGpsError(msg);
     }
   };
 
