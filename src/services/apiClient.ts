@@ -1,4 +1,4 @@
-import { API_CONFIG } from '../config/appFlavor';
+import { API_CONFIG, isAmplifyBackendMode } from '../config/appFlavor';
 import {
   AchievementItem,
   AppNotification,
@@ -45,8 +45,108 @@ export function isLiveApiEnabled(): boolean {
 }
 
 function getApiOrigin(): string {
-  const base = API_CONFIG.baseUrl.replace(/\/$/, '');
-  return base.replace(/\/v1$/i, '');
+  const base = API_CONFIG.baseUrl.trim().replace(/\/+$/, '');
+  return base.replace(/\/(v1|rest)$/i, '');
+}
+
+const PG_MEDIA_PREFIX = 'pgmedia://';
+const pgMediaCache = new Map<string, string>();
+const dataUrlToPgMedia = new Map<string, string>();
+
+function normalizePgMediaRef(value?: string): string | undefined {
+  if (!value) return value;
+  return dataUrlToPgMedia.get(value) || value;
+}
+
+async function hydratePgMedia<T extends Record<string, unknown>>(
+  items: T[],
+  fields: string[]
+): Promise<T[]> {
+  if (!isAmplifyBackendMode() || !items.length) return items;
+
+  const missingIds = new Set<string>();
+  for (const item of items) {
+    for (const f of fields) {
+      const val = item[f];
+      if (typeof val === 'string' && val.startsWith(PG_MEDIA_PREFIX)) {
+        if (!pgMediaCache.has(val)) {
+          missingIds.add(val.slice(PG_MEDIA_PREFIX.length));
+        }
+      }
+    }
+  }
+
+  if (missingIds.size > 0) {
+    try {
+      const res = await amplifyRpc<{ items: { id: string; dataUrl: string }[] }>(
+        'rpc_get_media_batch',
+        { p_ids: Array.from(missingIds) }
+      );
+      for (const m of res.items || []) {
+        const ref = `${PG_MEDIA_PREFIX}${m.id}`;
+        if (m.dataUrl) {
+          pgMediaCache.set(ref, m.dataUrl);
+          dataUrlToPgMedia.set(m.dataUrl, ref);
+        }
+      }
+    } catch {
+      // Non-fatal if an image fails to hydrate
+    }
+  }
+
+  return items.map((item) => {
+    let changed = false;
+    const copy: Record<string, unknown> = { ...item };
+    for (const f of fields) {
+      const val = copy[f];
+      if (typeof val === 'string' && val.startsWith(PG_MEDIA_PREFIX)) {
+        const resolved = pgMediaCache.get(val);
+        if (resolved) {
+          copy[f] = resolved;
+          changed = true;
+        }
+      }
+    }
+    return changed ? (copy as T) : item;
+  });
+}
+
+async function amplifyRpc<T>(fnName: string, body: Record<string, unknown> = {}): Promise<T> {
+  const origin = getApiOrigin();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (API_CONFIG.amplifyApiKey) {
+    headers.apikey = API_CONFIG.amplifyApiKey;
+  }
+
+  const res = await fetch(`${origin}/rest/rpc/${fnName}`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+  });
+
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    const msg = errBody.message || errBody.error || `RPC ${fnName} failed (${res.status})`;
+    if (
+      errBody.code === '28000' ||
+      String(msg).toLowerCase().includes('invalid or expired session')
+    ) {
+      setTokens(null);
+    }
+    throw new Error(msg);
+  }
+
+  return (await res.json()) as T;
+}
+
+function requireAccessToken(): string {
+  const token = getTokens()?.accessToken;
+  if (!token) {
+    throw new Error('Authentication required');
+  }
+  return token;
 }
 
 async function apiRequest<T>(
@@ -58,7 +158,7 @@ async function apiRequest<T>(
     throw new Error('Live API base URL is not configured');
   }
 
-  const base = API_CONFIG.baseUrl.replace(/\/$/, '');
+  const base = API_CONFIG.baseUrl.trim().replace(/\/+$/, '');
   const tokens = getTokens();
   const headers = new Headers(options.headers || {});
   if (!headers.has('Content-Type') && options.body && !(options.body instanceof FormData)) {
@@ -96,6 +196,14 @@ async function apiRequest<T>(
 export const apiClient = {
   // Auth - Citizen
   sendCitizenOtp(mobile: string, purpose: 'citizen_login' | 'citizen_register') {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{
+        ok: boolean;
+        provider: string;
+        expiresInSeconds: number;
+        devOtp?: string;
+      }>('rpc_citizen_otp_send', { p_mobile: mobile, p_purpose: purpose });
+    }
     return apiRequest<{ ok: boolean; provider: string; expiresInSeconds: number; devOtp?: string }>(
       '/auth/citizen/otp/send',
       { method: 'POST', body: JSON.stringify({ mobile, purpose }) }
@@ -103,23 +211,49 @@ export const apiClient = {
   },
 
   async verifyCitizenOtp(payload: { mobile: string; otp: string; name?: string; wardId?: number }) {
-    const data = await apiRequest<{
-      accessToken: string;
-      refreshToken: string;
-      citizen: CitizenProfile & { id: string };
-    }>('/auth/citizen/otp/verify', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+    const data = isAmplifyBackendMode()
+      ? await amplifyRpc<{
+        accessToken: string;
+        refreshToken: string;
+        citizen: CitizenProfile & { id: string };
+      }>('rpc_citizen_otp_verify', {
+        p_mobile: payload.mobile,
+        p_otp: payload.otp,
+        p_name: payload.name ?? null,
+        p_ward_id: payload.wardId ?? null,
+      })
+      : await apiRequest<{
+        accessToken: string;
+        refreshToken: string;
+        citizen: CitizenProfile & { id: string };
+      }>('/auth/citizen/otp/verify', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
     setTokens({ accessToken: data.accessToken, refreshToken: data.refreshToken });
     return data.citizen;
   },
 
   getMyCitizenProfile() {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ citizen: CitizenProfile & { id: string } }>('rpc_citizen_me', {
+        p_token: requireAccessToken(),
+      });
+    }
     return apiRequest<{ citizen: CitizenProfile & { id: string } }>('/auth/citizen/me');
   },
 
   updateCitizenProfile(patch: { name?: string; wardId?: number }) {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ citizen: CitizenProfile & { id: string } }>(
+        'rpc_citizen_update_profile',
+        {
+          p_token: requireAccessToken(),
+          p_name: patch.name ?? null,
+          p_ward_id: patch.wardId ?? null,
+        }
+      );
+    }
     return apiRequest<{ citizen: CitizenProfile & { id: string } }>('/auth/citizen/me', {
       method: 'PATCH',
       body: JSON.stringify(patch),
@@ -127,25 +261,43 @@ export const apiClient = {
   },
 
   deleteMyCitizenAccount() {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ ok: boolean }>('rpc_citizen_delete_me', {
+        p_token: requireAccessToken(),
+      });
+    }
     return apiRequest<{ ok: boolean }>('/auth/citizen/me', { method: 'DELETE' });
   },
 
   // Auth - Officer
   async loginOfficer(identifier: string, password: string) {
-    const data = await apiRequest<{
-      accessToken: string;
-      refreshToken: string;
-      employee: Employee;
-    }>('/auth/officer/login', {
-      method: 'POST',
-      body: JSON.stringify({ identifier, password }),
-    });
+    const data = isAmplifyBackendMode()
+      ? await amplifyRpc<{
+        accessToken: string;
+        refreshToken: string;
+        employee: Employee;
+      }>('rpc_officer_login', {
+        p_identifier: identifier,
+        p_password: password,
+      })
+      : await apiRequest<{
+        accessToken: string;
+        refreshToken: string;
+        employee: Employee;
+      }>('/auth/officer/login', {
+        method: 'POST',
+        body: JSON.stringify({ identifier, password }),
+      });
     setTokens({ accessToken: data.accessToken, refreshToken: data.refreshToken });
     return data.employee;
   },
 
   logout() {
+    const tok = getTokens()?.accessToken;
     setTokens(null);
+    if (isAmplifyBackendMode() && tok) {
+      void amplifyRpc('rpc_logout', { p_token: tok }).catch(() => { });
+    }
   },
 
   // PostgreSQL Media Storage (uploads binary directly to media_files BYTEA)
@@ -154,14 +306,37 @@ export const apiClient = {
     folder: 'complaints' | 'works' | 'news' | 'general' = 'complaints',
     fileName?: string
   ): Promise<string> {
-    if (!dataUrl || !dataUrl.startsWith('data:')) {
+    if (!dataUrl) return dataUrl;
+    const existingRef = dataUrlToPgMedia.get(dataUrl);
+    if (existingRef) return existingRef;
+    if (!dataUrl.startsWith('data:')) {
       return dataUrl;
     }
+
     const mimeMatch = dataUrl.match(/^data:([^;]+);base64,/);
     const mimeType =
-      mimeMatch && (mimeMatch[1] === 'image/webp' || mimeMatch[1] === 'image/png' || mimeMatch[1] === 'application/pdf')
+      mimeMatch &&
+        (mimeMatch[1] === 'image/webp' ||
+          mimeMatch[1] === 'image/png' ||
+          mimeMatch[1] === 'application/pdf')
         ? mimeMatch[1]
         : 'image/jpeg';
+
+    if (isAmplifyBackendMode()) {
+      const res = await amplifyRpc<{ id: string; url: string; sizeBytes: number }>(
+        'rpc_upload_media',
+        {
+          p_token: requireAccessToken(),
+          p_folder: folder,
+          p_mime_type: mimeType,
+          p_file_name: fileName || 'upload.jpg',
+          p_data_base64: dataUrl,
+        }
+      );
+      pgMediaCache.set(res.url, dataUrl);
+      dataUrlToPgMedia.set(dataUrl, res.url);
+      return res.url;
+    }
 
     const res = await apiRequest<{ id: string; url: string; sizeBytes: number }>('/media/upload', {
       method: 'POST',
@@ -179,6 +354,14 @@ export const apiClient = {
 
   // Public bootstrap & feeds
   getPublicBootstrap() {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{
+        wards: unknown[];
+        categories: unknown[];
+        notices: Notice[];
+        templeFeed: TempleLiveFeed | null;
+      }>('rpc_public_bootstrap');
+    }
     return apiRequest<{
       wards: unknown[];
       categories: unknown[];
@@ -186,18 +369,44 @@ export const apiClient = {
       templeFeed: TempleLiveFeed | null;
     }>('/public/bootstrap');
   },
-  getMunicipalWorks() {
-    return apiRequest<{ works: AchievementItem[] }>('/public/works');
+
+  async getMunicipalWorks() {
+    const res = isAmplifyBackendMode()
+      ? await amplifyRpc<{ works: AchievementItem[] }>('rpc_public_works')
+      : await apiRequest<{ works: AchievementItem[] }>('/public/works');
+    const works = await hydratePgMedia(
+      res.works as unknown as Record<string, unknown>[],
+      ['photo', 'photoBefore', 'photoAfter']
+    );
+    return { works: works as unknown as AchievementItem[] };
   },
-  getCityNews() {
-    return apiRequest<{ news: NewsItem[] }>('/public/news');
+
+  async getCityNews() {
+    const res = isAmplifyBackendMode()
+      ? await amplifyRpc<{ news: NewsItem[] }>('rpc_public_news')
+      : await apiRequest<{ news: NewsItem[] }>('/public/news');
+    const news = await hydratePgMedia(
+      res.news as unknown as Record<string, unknown>[],
+      ['photo']
+    );
+    return { news: news as unknown as NewsItem[] };
   },
 
   // Citizen Complaints, Bookings & Notifications
-  getMyComplaints() {
-    return apiRequest<{ complaints: Complaint[] }>('/citizen/complaints');
+  async getMyComplaints() {
+    const res = isAmplifyBackendMode()
+      ? await amplifyRpc<{ complaints: Complaint[] }>('rpc_citizen_get_complaints', {
+        p_token: requireAccessToken(),
+      })
+      : await apiRequest<{ complaints: Complaint[] }>('/citizen/complaints');
+    const complaints = await hydratePgMedia(
+      res.complaints as unknown as Record<string, unknown>[],
+      ['beforePhoto', 'afterPhoto']
+    );
+    return { complaints: complaints as unknown as Complaint[] };
   },
-  createComplaint(payload: {
+
+  async createComplaint(payload: {
     category: string;
     ward: number;
     landmark: string;
@@ -206,157 +415,448 @@ export const apiClient = {
     description?: string;
     beforePhoto?: string;
   }) {
+    if (isAmplifyBackendMode()) {
+      const res = await amplifyRpc<{ complaint: Complaint }>('rpc_citizen_create_complaint', {
+        p_token: requireAccessToken(),
+        p_category: payload.category,
+        p_ward: payload.ward,
+        p_landmark: payload.landmark,
+        p_lat: payload.lat,
+        p_lng: payload.lng,
+        p_description: payload.description ?? null,
+        p_before_photo: normalizePgMediaRef(payload.beforePhoto) ?? null,
+      });
+      const hydrated = await hydratePgMedia(
+        [res.complaint as unknown as Record<string, unknown>],
+        ['beforePhoto', 'afterPhoto']
+      );
+      return { complaint: hydrated[0] as unknown as Complaint };
+    }
     return apiRequest<{ complaint: Complaint }>('/citizen/complaints', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
   },
+
   rateComplaint(id: string, rating: number, comment?: string) {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ ok: boolean }>('rpc_citizen_rate_complaint', {
+        p_token: requireAccessToken(),
+        p_complaint_id: id,
+        p_rating: rating,
+        p_comment: comment ?? null,
+      });
+    }
     return apiRequest<{ ok: boolean }>(`/citizen/complaints/${id}/rate`, {
       method: 'POST',
       body: JSON.stringify({ rating, comment }),
     });
   },
+
   reopenComplaint(id: string, reason: string) {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ ok: boolean }>('rpc_citizen_reopen_complaint', {
+        p_token: requireAccessToken(),
+        p_complaint_id: id,
+        p_reason: reason,
+      });
+    }
     return apiRequest<{ ok: boolean }>(`/citizen/complaints/${id}/reopen`, {
       method: 'POST',
       body: JSON.stringify({ reason }),
     });
   },
+
   getMyTankerBookings() {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ bookings: WaterTankerBooking[] }>('rpc_citizen_get_tanker_bookings', {
+        p_token: requireAccessToken(),
+      });
+    }
     return apiRequest<{ bookings: WaterTankerBooking[] }>('/citizen/bookings/tanker');
   },
+
   createTankerBooking(payload: Record<string, unknown>) {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ booking: WaterTankerBooking }>('rpc_citizen_create_tanker_booking', {
+        p_token: requireAccessToken(),
+        p_ward: payload.ward,
+        p_address: payload.address,
+        p_lat: payload.lat,
+        p_lng: payload.lng,
+        p_capacity_liters: payload.capacityLiters,
+        p_purpose: payload.purpose,
+        p_preferred_date: payload.preferredDate,
+        p_preferred_slot: payload.preferredSlot,
+        p_notes: payload.notes ?? null,
+      });
+    }
     return apiRequest<{ booking: WaterTankerBooking }>('/citizen/bookings/tanker', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
   },
+
   getMyJcbBookings() {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ bookings: JcbBooking[] }>('rpc_citizen_get_jcb_bookings', {
+        p_token: requireAccessToken(),
+      });
+    }
     return apiRequest<{ bookings: JcbBooking[] }>('/citizen/bookings/jcb');
   },
+
   createJcbBooking(payload: Record<string, unknown>) {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ booking: JcbBooking }>('rpc_citizen_create_jcb_booking', {
+        p_token: requireAccessToken(),
+        p_ward: payload.ward,
+        p_address: payload.address,
+        p_lat: payload.lat,
+        p_lng: payload.lng,
+        p_work_type: payload.workType,
+        p_duration_hours: payload.durationHours,
+        p_preferred_date: payload.preferredDate,
+        p_description: payload.description ?? null,
+        p_notes: payload.notes ?? null,
+      });
+    }
     return apiRequest<{ booking: JcbBooking }>('/citizen/bookings/jcb', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
   },
+
   getMyNotifications() {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ notifications: AppNotification[] }>('rpc_citizen_get_notifications', {
+        p_token: requireAccessToken(),
+      });
+    }
     return apiRequest<{ notifications: AppNotification[] }>('/citizen/notifications');
   },
+
   markAllNotificationsRead() {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ ok: boolean }>('rpc_citizen_mark_notifications_read', {
+        p_token: requireAccessToken(),
+      });
+    }
     return apiRequest<{ ok: boolean }>('/citizen/notifications/read-all', { method: 'POST' });
   },
 
   // Officer & Admin Endpoints
-  getScopedOfficerComplaints() {
-    return apiRequest<{ complaints: Complaint[] }>('/officer/complaints');
+  async getScopedOfficerComplaints() {
+    const res = isAmplifyBackendMode()
+      ? await amplifyRpc<{ complaints: Complaint[] }>('rpc_officer_get_complaints', {
+        p_token: requireAccessToken(),
+      })
+      : await apiRequest<{ complaints: Complaint[] }>('/officer/complaints');
+    const complaints = await hydratePgMedia(
+      res.complaints as unknown as Record<string, unknown>[],
+      ['beforePhoto', 'afterPhoto']
+    );
+    return { complaints: complaints as unknown as Complaint[] };
   },
+
   assignComplaint(id: string, staffId: string, note?: string) {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ ok: boolean }>('rpc_officer_assign_complaint', {
+        p_token: requireAccessToken(),
+        p_complaint_id: id,
+        p_staff_id: staffId,
+        p_note: note ?? null,
+      });
+    }
     return apiRequest<{ ok: boolean }>(`/officer/complaints/${id}/assign`, {
       method: 'POST',
       body: JSON.stringify({ staffId, note }),
     });
   },
+
   addOfficerDirective(id: string, note: string) {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ ok: boolean }>('rpc_officer_add_directive', {
+        p_token: requireAccessToken(),
+        p_complaint_id: id,
+        p_note: note,
+      });
+    }
     return apiRequest<{ ok: boolean }>(`/officer/complaints/${id}/directive`, {
       method: 'POST',
       body: JSON.stringify({ note }),
     });
   },
+
   startComplaintWork(id: string) {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ ok: boolean }>('rpc_officer_start_work', {
+        p_token: requireAccessToken(),
+        p_complaint_id: id,
+      });
+    }
     return apiRequest<{ ok: boolean }>(`/officer/complaints/${id}/start`, {
       method: 'POST',
     });
   },
+
   resolveComplaint(id: string, afterPhoto: string, remark: string) {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ ok: boolean }>('rpc_officer_resolve_complaint', {
+        p_token: requireAccessToken(),
+        p_complaint_id: id,
+        p_after_photo: normalizePgMediaRef(afterPhoto) || afterPhoto,
+        p_remark: remark,
+      });
+    }
     return apiRequest<{ ok: boolean }>(`/officer/complaints/${id}/resolve`, {
       method: 'POST',
       body: JSON.stringify({ afterPhoto, remark }),
     });
   },
+
   getAdminEmployees() {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ employees: Employee[] }>('rpc_admin_get_employees', {
+        p_token: requireAccessToken(),
+      });
+    }
     return apiRequest<{ employees: Employee[] }>('/officer/admin/employees');
   },
+
   addEmployee(payload: Omit<Employee, 'id' | 'active'> & { password?: string }) {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ employee: Employee }>('rpc_admin_add_employee', {
+        p_token: requireAccessToken(),
+        p_emp_code: payload.empCode,
+        p_name_hi: payload.nameHi,
+        p_name_en: payload.nameEn,
+        p_mobile: payload.mobile,
+        p_role: payload.role,
+        p_department: payload.department,
+        p_password: payload.password || payload.pin || '1234',
+      });
+    }
     return apiRequest<{ employee: Employee }>('/officer/admin/employees', {
       method: 'POST',
       body: JSON.stringify({ ...payload, password: payload.password || payload.pin }),
     });
   },
-  updateEmployee(id: string, patch: Partial<Employee>) {
+
+  updateEmployee(id: string, patch: Partial<Employee> & { password?: string }) {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ employee: Employee | null }>('rpc_admin_update_employee', {
+        p_token: requireAccessToken(),
+        p_id: id,
+        p_name_hi: patch.nameHi ?? null,
+        p_name_en: patch.nameEn ?? null,
+        p_mobile: patch.mobile ?? null,
+        p_role: patch.role ?? null,
+        p_department: patch.department ?? null,
+        p_active: typeof patch.active === 'boolean' ? patch.active : null,
+        p_password: patch.password || patch.pin || null,
+      });
+    }
     return apiRequest<{ employee: Employee | null }>(`/officer/admin/employees/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
     });
   },
+
   deleteEmployee(id: string) {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ ok: boolean }>('rpc_admin_delete_employee', {
+        p_token: requireAccessToken(),
+        p_id: id,
+      });
+    }
     return apiRequest<{ ok: boolean }>(`/officer/admin/employees/${id}`, { method: 'DELETE' });
   },
+
   addWork(item: Omit<AchievementItem, 'id'>) {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ id: string }>('rpc_admin_add_work', {
+        p_token: requireAccessToken(),
+        p_work: {
+          ...item,
+          photo: normalizePgMediaRef(item.photo),
+          photoBefore: normalizePgMediaRef(item.photoBefore),
+          photoAfter: normalizePgMediaRef(item.photoAfter),
+        },
+      });
+    }
     return apiRequest<{ id: string }>('/officer/admin/works', {
       method: 'POST',
       body: JSON.stringify(item),
     });
   },
+
   updateWork(id: string, patch: Partial<AchievementItem>) {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ ok: boolean }>('rpc_admin_update_work', {
+        p_token: requireAccessToken(),
+        p_id: id,
+        p_patch: {
+          ...patch,
+          ...(patch.photo !== undefined ? { photo: normalizePgMediaRef(patch.photo) } : {}),
+          ...(patch.photoBefore !== undefined
+            ? { photoBefore: normalizePgMediaRef(patch.photoBefore) }
+            : {}),
+          ...(patch.photoAfter !== undefined
+            ? { photoAfter: normalizePgMediaRef(patch.photoAfter) }
+            : {}),
+        },
+      });
+    }
     return apiRequest<{ ok: boolean }>(`/officer/admin/works/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
     });
   },
+
   deleteWork(id: string) {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ ok: boolean }>('rpc_admin_delete_work', {
+        p_token: requireAccessToken(),
+        p_id: id,
+      });
+    }
     return apiRequest<{ ok: boolean }>(`/officer/admin/works/${id}`, { method: 'DELETE' });
   },
+
   addNews(item: Omit<NewsItem, 'id'>) {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ id: string }>('rpc_admin_add_news', {
+        p_token: requireAccessToken(),
+        p_news: {
+          ...item,
+          photo: normalizePgMediaRef(item.photo),
+        },
+      });
+    }
     return apiRequest<{ id: string }>('/officer/admin/news', {
       method: 'POST',
       body: JSON.stringify(item),
     });
   },
+
   updateNews(id: string, patch: Partial<NewsItem>) {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ ok: boolean }>('rpc_admin_update_news', {
+        p_token: requireAccessToken(),
+        p_id: id,
+        p_patch: {
+          ...patch,
+          ...(patch.photo !== undefined ? { photo: normalizePgMediaRef(patch.photo) } : {}),
+        },
+      });
+    }
     return apiRequest<{ ok: boolean }>(`/officer/admin/news/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
     });
   },
+
   deleteNews(id: string) {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ ok: boolean }>('rpc_admin_delete_news', {
+        p_token: requireAccessToken(),
+        p_id: id,
+      });
+    }
     return apiRequest<{ ok: boolean }>(`/officer/admin/news/${id}`, { method: 'DELETE' });
   },
+
   addNotice(item: Omit<Notice, 'id'>) {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ id: string }>('rpc_admin_add_notice', {
+        p_token: requireAccessToken(),
+        p_notice: item,
+      });
+    }
     return apiRequest<{ id: string }>('/officer/admin/notices', {
       method: 'POST',
       body: JSON.stringify(item),
     });
   },
+
   updateNotice(id: string, patch: Partial<Notice>) {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ ok: boolean }>('rpc_admin_update_notice', {
+        p_token: requireAccessToken(),
+        p_id: id,
+        p_patch: patch,
+      });
+    }
     return apiRequest<{ ok: boolean }>(`/officer/admin/notices/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
     });
   },
+
   deleteNotice(id: string) {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ ok: boolean }>('rpc_admin_delete_notice', {
+        p_token: requireAccessToken(),
+        p_id: id,
+      });
+    }
     return apiRequest<{ ok: boolean }>(`/officer/admin/notices/${id}`, { method: 'DELETE' });
   },
+
   updateTempleFeed(patch: Partial<TempleLiveFeed>) {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ ok: boolean }>('rpc_admin_update_temple_feed', {
+        p_token: requireAccessToken(),
+        p_patch: patch,
+      });
+    }
     return apiRequest<{ ok: boolean }>('/officer/admin/temple-feed', {
       method: 'PATCH',
       body: JSON.stringify(patch),
     });
   },
+
   getAdminTankerBookings() {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ bookings: WaterTankerBooking[] }>('rpc_admin_get_tanker_bookings', {
+        p_token: requireAccessToken(),
+      });
+    }
     return apiRequest<{ bookings: WaterTankerBooking[] }>('/officer/admin/bookings/tanker');
   },
+
   updateTankerBooking(id: string, patch: Partial<WaterTankerBooking>) {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ ok: boolean }>('rpc_admin_update_tanker_booking', {
+        p_token: requireAccessToken(),
+        p_id: id,
+        p_patch: patch,
+      });
+    }
     return apiRequest<{ ok: boolean }>(`/officer/admin/bookings/tanker/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
     });
   },
+
   getAdminJcbBookings() {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ bookings: JcbBooking[] }>('rpc_admin_get_jcb_bookings', {
+        p_token: requireAccessToken(),
+      });
+    }
     return apiRequest<{ bookings: JcbBooking[] }>('/officer/admin/bookings/jcb');
   },
+
   updateJcbBooking(id: string, patch: Partial<JcbBooking>) {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ ok: boolean }>('rpc_admin_update_jcb_booking', {
+        p_token: requireAccessToken(),
+        p_id: id,
+        p_patch: patch,
+      });
+    }
     return apiRequest<{ ok: boolean }>(`/officer/admin/bookings/jcb/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),

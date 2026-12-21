@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { pathToFileURL } from 'url';
 import bcrypt from 'bcryptjs';
 import { pool, query } from './pool.js';
 
@@ -89,10 +90,16 @@ export async function runDbInit() {
     ) ON CONFLICT (id) DO NOTHING`
   );
 
+  const rpcSchemaPath = path.resolve(process.cwd(), '../docs/amplify-rpc-schema.sql');
+  if (fs.existsSync(rpcSchemaPath)) {
+    const rpcSql = fs.readFileSync(rpcSchemaPath, 'utf8');
+    await pool.query(rpcSql);
+  }
+
   console.log('Database schema & initial master records verified successfully.');
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   runDbInit()
     .then(() => process.exit(0))
     .catch((err) => {
