@@ -98,7 +98,8 @@ jobs:
             VAR_NAME="QA_AMPLIFY_API_KEY"
           fi
           if [ -z "$KEY" ]; then
-            echo "::warning::Secret $VAR_NAME is empty. Add it under Settings -> Secrets and variables -> Actions so the APK connects to the live Amplify database."
+            echo "::error::Secret $VAR_NAME is empty. Add it under GitHub Repository Settings -> Secrets and variables -> Actions so the APK can authenticate with Amplify."
+            exit 1
           fi
 
       - name: Install dependencies

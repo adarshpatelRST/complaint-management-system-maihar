@@ -113,6 +113,10 @@ async function hydratePgMedia<T extends Record<string, unknown>>(
 
 async function amplifyRpc<T>(fnName: string, body: Record<string, unknown> = {}): Promise<T> {
   const origin = getApiOrigin();
+  if (!origin) {
+    throw new Error('Backend API URL is not configured (VITE_API_BASE_URL missing).');
+  }
+
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
@@ -120,11 +124,19 @@ async function amplifyRpc<T>(fnName: string, body: Record<string, unknown> = {})
     headers.apikey = API_CONFIG.amplifyApiKey;
   }
 
-  const res = await fetch(`${origin}/rest/rpc/${fnName}`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body),
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${origin}/rest/rpc/${fnName}`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+    });
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `Unable to reach server (${origin}). Please check your internet connection. [${rawMsg}]`
+    );
+  }
 
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({}));

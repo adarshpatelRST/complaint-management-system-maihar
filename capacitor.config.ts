@@ -11,6 +11,11 @@ const config: CapacitorConfig = {
     androidScheme: 'https',
   },
   plugins: {
+    // Route fetch/XHR in native Android WebView through CapacitorHttp so requests to
+    // Amplify backend bypass WebView CORS restrictions on https://localhost origin.
+    CapacitorHttp: {
+      enabled: true,
+    },
     SplashScreen: {
       launchAutoHide: true,
       launchShowDuration: 1500,
