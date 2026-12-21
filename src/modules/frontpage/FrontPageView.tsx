@@ -30,6 +30,7 @@ import { E_NAGARPALIKA_PORTAL_URL } from '../../constants';
 import { CAN_SWITCH_PORTAL } from '../../config/appFlavor';
 import { useApp } from '../../store/AppContext';
 import { PROBLEM_CATEGORIES } from '../../constants/problemCategories';
+import { openExternalUrl } from '../../utils/nativeBridge';
 
 export type FrontPublicScreen =
   | 'garbage'
@@ -123,7 +124,7 @@ export const FrontPageView: React.FC<FrontPageViewProps> = ({
       icon: CreditCard,
       iconTint: ICON_CIRCLE_THEMES.indigo,
       onClick: () => {
-        window.open(E_NAGARPALIKA_PORTAL_URL, '_blank', 'noopener,noreferrer');
+        void openExternalUrl(E_NAGARPALIKA_PORTAL_URL);
       },
     },
     {

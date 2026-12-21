@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
+import { App as CapApp } from '@capacitor/app';
 import { BottomNav } from './components/BottomNav';
 import { CitizenDesktopSidebar } from './components/CitizenDesktopSidebar';
 import { NotificationToast } from './components/NotificationToast';
@@ -25,6 +26,7 @@ import { AppIssuesView } from './modules/app_issues/AppIssuesView';
 import { AboutAppView } from './modules/about_app/AboutAppView';
 import { WaterTankerBookingView } from './modules/bookings/WaterTankerBookingView';
 import { JcbBookingView } from './modules/bookings/JcbBookingView';
+import { isNativeApp, openExternalUrl } from './utils/nativeBridge';
 
 const OfficerApp = lazy(() =>
   import('./modules/officer/OfficerApp').then((m) => ({ default: m.OfficerApp }))
@@ -72,6 +74,31 @@ const CitizenShell: React.FC = () => {
       setGuestView('front');
     }
   }, [citizen.mobile, citizen.isAuthenticated]);
+
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    let listener: { remove: () => Promise<void> } | null = null;
+    void CapApp.addListener('backButton', () => {
+      if (!citizen.isAuthenticated) {
+        if (guestView !== 'front') {
+          setGuestView('front');
+        } else {
+          void CapApp.exitApp();
+        }
+        return;
+      }
+      if (screen !== 'home') {
+        handleBack();
+      } else {
+        void CapApp.exitApp();
+      }
+    }).then((h) => {
+      listener = h;
+    });
+    return () => {
+      void listener?.remove();
+    };
+  }, [citizen.isAuthenticated, guestView, screen, previousScreen]);
 
   if (!citizen.isAuthenticated) {
     if (guestView === 'front') {
@@ -139,7 +166,7 @@ const CitizenShell: React.FC = () => {
 
   const navigate = (target: CitizenScreen) => {
     if (target === 'bills') {
-      window.open(E_NAGARPALIKA_PORTAL_URL, '_blank', 'noopener,noreferrer');
+      void openExternalUrl(E_NAGARPALIKA_PORTAL_URL);
       return;
     }
     setPreviousScreen(screen);

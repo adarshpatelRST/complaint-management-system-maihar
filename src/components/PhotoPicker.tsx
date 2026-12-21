@@ -13,6 +13,7 @@ import {
 import { ICON_CIRCLE_THEMES, UI } from '../theme/tokens';
 import { useApp } from '../store/AppContext';
 import { resizeImageFile } from '../utils/format';
+import { captureLiveCameraPhoto, isNativeApp } from '../utils/nativeBridge';
 
 interface PhotoPickerProps {
   value?: string;
@@ -52,6 +53,27 @@ export const PhotoPicker: React.FC<PhotoPickerProps> = ({
 
   const startCamera = async (targetFacing: 'environment' | 'user' = facingMode) => {
     setCameraError(null);
+
+    if (isNativeApp() && cameraOnly) {
+      setLoadingFile(true);
+      try {
+        const dataUrl = await captureLiveCameraPhoto();
+        onChange(dataUrl);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (!msg.toLowerCase().includes('cancel')) {
+          setCameraError(
+            language === 'hi'
+              ? 'कैमरा शुरू नहीं हो सका। कृपया ऐप सेटिंग्स में कैमरा अनुमति दें।'
+              : 'Could not open device camera. Please grant camera permission.'
+          );
+        }
+      } finally {
+        setLoadingFile(false);
+      }
+      return;
+    }
+
     setIsCameraOpen(true);
 
     // Stop any existing stream
@@ -386,7 +408,7 @@ export const PhotoPicker: React.FC<PhotoPickerProps> = ({
           )}
 
           {/* Fallback button if WebRTC is not supported or browser prompts */}
-          {cameraOnly && (
+          {cameraOnly && !isNativeApp() && (
             <div className="flex justify-center pt-0.5">
               <button
                 type="button"

@@ -1,0 +1,148 @@
+name: Build Android Apps (Citizen & Officer)
+
+on:
+  push:
+    branches:
+      - qa
+  workflow_dispatch:
+    inputs:
+      target_env:
+        description: 'Target Backend Environment'
+        required: true
+        default: 'qa'
+        type: choice
+        options:
+          - qa
+          - prod
+      flavor:
+        description: 'Which Android app flavor to build'
+        required: true
+        default: 'both'
+        type: choice
+        options:
+          - both
+          - citizen
+          - officer
+
+jobs:
+  build-android:
+    name: Build ${{ matrix.flavor }} APK
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [citizen, officer]
+
+    steps:
+      - name: Check requested flavor filter
+        id: check
+        run: |
+          SELECTED="${{ github.event.inputs.flavor || 'both' }}"
+          if [ "$SELECTED" = "both" ] || [ "$SELECTED" = "${{ matrix.flavor }}" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.check.outputs.should_run == 'true'
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        if: steps.check.outputs.should_run == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Setup Java 21
+        if: steps.check.outputs.should_run == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        if: steps.check.outputs.should_run == 'true'
+        uses: android-actions/setup-android@v3
+
+      - name: Resolve environment variables
+        if: steps.check.outputs.should_run == 'true'
+        id: envcfg
+        run: |
+          TARGET="${{ github.event.inputs.target_env || 'qa' }}"
+          echo "target_env=$TARGET" >> "$GITHUB_OUTPUT"
+          if [ "$TARGET" = "prod" ]; then
+            echo "api_url=${{ vars.PROD_API_BASE_URL || 'https://complaint-management-system-maihar.backend.amplify.app' }}" >> "$GITHUB_OUTPUT"
+            echo "bypass_otp=false" >> "$GITHUB_OUTPUT"
+            echo "bypass_code=" >> "$GITHUB_OUTPUT"
+          else
+            echo "api_url=${{ vars.QA_API_BASE_URL || 'https://qa-ei4c--complaint-management-system-maihar.backend.amplify.app' }}" >> "$GITHUB_OUTPUT"
+            echo "bypass_otp=true" >> "$GITHUB_OUTPUT"
+            echo "bypass_code=123456" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Verify Amplify publishable API key secret is configured
+        if: steps.check.outputs.should_run == 'true'
+        env:
+          QA_KEY: ${{ secrets.QA_AMPLIFY_API_KEY }}
+          PROD_KEY: ${{ secrets.PROD_AMPLIFY_API_KEY }}
+        run: |
+          if [ "${{ steps.envcfg.outputs.target_env }}" = "prod" ]; then
+            KEY="$PROD_KEY"
+            VAR_NAME="PROD_AMPLIFY_API_KEY"
+          else
+            KEY="$QA_KEY"
+            VAR_NAME="QA_AMPLIFY_API_KEY"
+          fi
+          if [ -z "$KEY" ]; then
+            echo "::warning::Secret $VAR_NAME is empty. Add it under Settings -> Secrets and variables -> Actions so the APK connects to the live Amplify database."
+          fi
+
+      - name: Install dependencies
+        if: steps.check.outputs.should_run == 'true'
+        run: npm ci
+
+      - name: Build web bundle and sync Capacitor Android (${{ matrix.flavor }})
+        if: steps.check.outputs.should_run == 'true'
+        env:
+          QA_KEY: ${{ secrets.QA_AMPLIFY_API_KEY }}
+          PROD_KEY: ${{ secrets.PROD_AMPLIFY_API_KEY }}
+          VITE_APP_FLAVOR: ${{ matrix.flavor }}
+          VITE_API_BASE_URL: ${{ steps.envcfg.outputs.api_url }}
+          VITE_BYPASS_OTP: ${{ steps.envcfg.outputs.bypass_otp }}
+          VITE_BYPASS_OTP_CODE: ${{ steps.envcfg.outputs.bypass_code }}
+          VITE_OSM_TILE_URL: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+          VITE_NOMINATIM_URL: 'https://nominatim.openstreetmap.org'
+        run: |
+          if [ "${{ steps.envcfg.outputs.target_env }}" = "prod" ]; then
+            export VITE_AMPLIFY_API_KEY="$PROD_KEY"
+          else
+            export VITE_AMPLIFY_API_KEY="$QA_KEY"
+          fi
+          node scripts/build-android-web.mjs ${{ matrix.flavor }}
+
+      - name: Accept Android SDK licenses
+        if: steps.check.outputs.should_run == 'true'
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+
+      - name: Build Android Debug APK (${{ matrix.flavor }})
+        if: steps.check.outputs.should_run == 'true'
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          if [ "${{ matrix.flavor }}" = "citizen" ]; then
+            ./gradlew assembleCitizenDebug --no-daemon
+            cp app/build/outputs/apk/citizen/debug/app-citizen-debug.apk ../maihar-citizen-${{ steps.envcfg.outputs.target_env }}.apk
+          else
+            ./gradlew assembleOfficerDebug --no-daemon
+            cp app/build/outputs/apk/officer/debug/app-officer-debug.apk ../maihar-officer-${{ steps.envcfg.outputs.target_env }}.apk
+          fi
+
+      - name: Upload APK artifact
+        if: steps.check.outputs.should_run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: maihar-${{ matrix.flavor }}-${{ steps.envcfg.outputs.target_env }}-apk
+          path: maihar-${{ matrix.flavor }}-${{ steps.envcfg.outputs.target_env }}.apk
+          retention-days: 30

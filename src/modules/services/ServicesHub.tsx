@@ -22,6 +22,7 @@ import { useApp } from '../../store/AppContext';
 import { CitizenScreen, ComplaintCategoryId } from '../../types';
 import { E_NAGARPALIKA_PORTAL_URL } from '../../constants';
 import { PROBLEM_CATEGORIES } from '../../constants/problemCategories';
+import { openExternalUrl } from '../../utils/nativeBridge';
 
 interface ServicesHubProps {
   onNavigate: (screen: CitizenScreen) => void;
@@ -65,7 +66,7 @@ export const ServicesHub: React.FC<ServicesHubProps> = ({ onNavigate, onOpenRepo
         subtitle: t.serviceBillsSub,
         icon: CreditCard,
         onClick: () => {
-          window.open(E_NAGARPALIKA_PORTAL_URL, '_blank', 'noopener,noreferrer');
+          void openExternalUrl(E_NAGARPALIKA_PORTAL_URL);
         },
       },
       {
