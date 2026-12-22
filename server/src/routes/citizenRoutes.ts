@@ -45,8 +45,13 @@ citizenRoutes.post('/complaints', async (req, res) => {
   }
 
   const countRes = await query<{ cnt: string }>(`SELECT COUNT(*)::text AS cnt FROM complaints`);
-  const seq = Number(countRes.rows[0]?.cnt || '0') + 1;
-  const id = `MHR-${new Date().getFullYear()}-${String(seq).padStart(4, '0')}`;
+  const year = new Date().getFullYear();
+  let seq = Number(countRes.rows[0]?.cnt || '0') + 1;
+  let id = `MHR-${year}-${String(seq).padStart(4, '0')}`;
+  while (((await query(`SELECT 1 FROM complaints WHERE id = $1`, [id])).rowCount || 0) > 0) {
+    seq += 1;
+    id = `MHR-${year}-${String(seq).padStart(4, '0')}`;
+  }
 
   const { category, ward, landmark, lat, lng, description, beforePhoto } = parsed.data;
   const inserted = await query(

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
@@ -7,6 +7,7 @@ import {
   Lock,
   MapPin,
   Mic,
+  MicOff,
   Navigation,
   RotateCw,
   ShieldCheck,
@@ -20,7 +21,21 @@ import { useApp } from '../../store/AppContext';
 import { Complaint, ComplaintCategoryId } from '../../types';
 import { haversineKm } from '../../utils/format';
 import { reverseGeocode, GeocodeResult } from '../../utils/geocode';
-import { getCurrentGpsPosition } from '../../utils/nativeBridge';
+import { getCurrentGpsPosition, isNativeApp, listenNativeSpeech } from '../../utils/nativeBridge';
+
+interface BrowserSpeechRecognition {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: {
+    resultIndex: number;
+    results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>;
+  }) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
 
 interface ReportFlowProps {
   onSuccessViewComplaint: (id: string) => void;
@@ -33,7 +48,7 @@ export const ReportFlow: React.FC<ReportFlowProps> = ({
   onCancel,
   initialCategory,
 }) => {
-  const { citizen, language, t, createComplaint, showToast } = useApp();
+  const { citizen, language, t, createComplaint } = useApp();
   const [beforePhoto, setBeforePhoto] = useState<string | undefined>(undefined);
   const [category, setCategory] = useState<ComplaintCategoryId | ''>(initialCategory || '');
   const [isChangingCategory, setIsChangingCategory] = useState(!initialCategory);
@@ -44,6 +59,10 @@ export const ReportFlow: React.FC<ReportFlowProps> = ({
   const [gpsStatus, setGpsStatus] = useState<'idle' | 'loading' | 'live' | 'error'>('idle');
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [description, setDescription] = useState('');
+  const [isListening, setIsListening] = useState(false);
+  const [interimTranscript, setInterimTranscript] = useState('');
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittedComplaint, setSubmittedComplaint] = useState<Complaint | null>(null);
@@ -114,9 +133,144 @@ export const ReportFlow: React.FC<ReportFlowProps> = ({
 
   useEffect(() => {
     detectGps();
+    return () => {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // Ignore cleanup errors if speech recognition is not active
+      }
+      recognitionRef.current = null;
+    };
   }, []);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const appendSpokenText = (spoken: string) => {
+    const clean = spoken.trim();
+    if (!clean) return;
+    setDescription((prev) => {
+      const existing = prev.trim();
+      return existing ? `${existing} ${clean}` : clean;
+    });
+  };
+
+  const stopVoiceTyping = () => {
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // Ignore stop errors
+    }
+    recognitionRef.current = null;
+    setIsListening(false);
+    setInterimTranscript('');
+  };
+
+  const handleToggleVoiceTyping = async () => {
+    setVoiceError(null);
+
+    if (isListening) {
+      stopVoiceTyping();
+      return;
+    }
+
+    if (isNativeApp()) {
+      setIsListening(true);
+      try {
+        const spoken = await listenNativeSpeech(language);
+        if (spoken) {
+          appendSpokenText(spoken);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (!msg.toLowerCase().includes('cancel')) {
+          setVoiceError(
+            language === 'hi'
+              ? 'वॉइस टाइपिंग उपलब्ध नहीं है या माइक्रोफ़ोन अनुमति अस्वीकृत की गई।'
+              : 'Voice typing unavailable or microphone permission denied.'
+          );
+        }
+      } finally {
+        setIsListening(false);
+      }
+      return;
+    }
+
+    const win = window as unknown as {
+      SpeechRecognition?: new () => BrowserSpeechRecognition;
+      webkitSpeechRecognition?: new () => BrowserSpeechRecognition;
+    };
+    const SpeechRecognitionCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
+
+    if (!SpeechRecognitionCtor) {
+      setVoiceError(
+        language === 'hi'
+          ? 'यह ब्राउज़र सीधे वॉइस-टू-टेक्स्ट का समर्थन नहीं करता। कृपया Chrome, Edge या Android ऐप का उपयोग करें।'
+          : 'This browser does not support Speech-to-Text. Please use Chrome, Edge, or the Android app.'
+      );
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRecognitionCtor();
+      recognition.lang = language === 'hi' ? 'hi-IN' : 'en-IN';
+      recognition.continuous = true;
+      recognition.interimResults = true;
+
+      recognition.onresult = (event) => {
+        let finalChunk = '';
+        let interimChunk = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const item = event.results[i];
+          const transcript = item[0]?.transcript || '';
+          if (item.isFinal) {
+            finalChunk += `${transcript} `;
+          } else {
+            interimChunk += transcript;
+          }
+        }
+        if (finalChunk.trim()) {
+          appendSpokenText(finalChunk);
+        }
+        setInterimTranscript(interimChunk.trim());
+      };
+
+      recognition.onerror = (event) => {
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          setVoiceError(
+            language === 'hi'
+              ? 'माइक्रोफ़ोन अनुमति अस्वीकृत है। कृपया ब्राउज़र/ऐप सेटिंग्स में माइक की अनुमति दें।'
+              : 'Microphone permission denied. Please allow microphone access in settings.'
+          );
+        } else if (event.error !== 'aborted' && event.error !== 'no-speech') {
+          setVoiceError(
+            language === 'hi'
+              ? 'आवाज़ पहचानने में समस्या आई। कृपया पुनः बोलने का प्रयास करें।'
+              : 'Could not recognize speech. Please try speaking again.'
+          );
+        }
+        setIsListening(false);
+        setInterimTranscript('');
+        recognitionRef.current = null;
+      };
+
+      recognition.onend = () => {
+        setIsListening(false);
+        setInterimTranscript('');
+        recognitionRef.current = null;
+      };
+
+      recognitionRef.current = recognition;
+      setIsListening(true);
+      recognition.start();
+    } catch {
+      setIsListening(false);
+      setVoiceError(
+        language === 'hi'
+          ? 'वॉइस टाइपिंग प्रारंभ नहीं हो सकी।'
+          : 'Could not start voice typing.'
+      );
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
@@ -138,7 +292,7 @@ export const ReportFlow: React.FC<ReportFlowProps> = ({
 
     setIsSubmitting(true);
     try {
-      const created = createComplaint({
+      const created = await createComplaint({
         category,
         ward,
         landmark: autoAddress,
@@ -148,11 +302,13 @@ export const ReportFlow: React.FC<ReportFlowProps> = ({
         beforePhoto,
       });
       setSubmittedComplaint(created);
-    } catch {
+    } catch (err) {
       setError(
-        language === 'hi'
-          ? 'शिकायत दर्ज करने में त्रुटि हुई। कृपया पुनः प्रयास करें।'
-          : 'Failed to create complaint. Please try again.'
+        err instanceof Error && err.message
+          ? err.message
+          : language === 'hi'
+            ? 'शिकायत दर्ज करने में त्रुटि हुई। कृपया पुनः प्रयास करें।'
+            : 'Failed to create complaint. Please try again.'
       );
     } finally {
       setIsSubmitting(false);
@@ -485,12 +641,41 @@ export const ReportFlow: React.FC<ReportFlowProps> = ({
           />
           <button
             type="button"
-            onClick={() => showToast(t.voiceNoteBtn, t.voicePlaceholderToast, 'Info')}
-            className={`${UI.btnOutline} w-full text-xs flex items-center justify-center gap-2`}
+            onClick={() => void handleToggleVoiceTyping()}
+            className={`w-full text-xs flex items-center justify-center gap-2 transition-colors ${
+              isListening
+                ? 'min-h-[44px] px-4 rounded-[12px] bg-red-600 hover:bg-red-700 text-white font-bold shadow-sm'
+                : UI.btnOutline
+            }`}
           >
-            <Mic className="w-4 h-4 text-[var(--mnp-primary)]" />
-            <span>{t.voiceNoteBtn}</span>
+            {isListening ? (
+              <>
+                <MicOff className="w-4 h-4 animate-pulse" />
+                <span>
+                  {language === 'hi'
+                    ? 'सुन रहा है... बोलना बंद करने हेतु टैप करें'
+                    : 'Listening... Tap to Stop Voice Typing'}
+                </span>
+              </>
+            ) : (
+              <>
+                <Mic className="w-4 h-4 text-[var(--mnp-primary)]" />
+                <span>{t.voiceNoteBtn}</span>
+              </>
+            )}
           </button>
+
+          {interimTranscript && (
+            <p className="text-xs italic text-[var(--mnp-primary)] bg-[var(--mnp-primary-soft)] px-3 py-1.5 rounded-[8px]">
+              {language === 'hi' ? 'सुन रहा है:' : 'Heard:'} {interimTranscript}
+            </p>
+          )}
+
+          {voiceError && (
+            <p className={UI.errorText} role="alert">
+              {voiceError}
+            </p>
+          )}
         </div>
 
         {/* Error message */}

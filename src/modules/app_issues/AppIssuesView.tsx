@@ -79,7 +79,7 @@ export const AppIssuesView: React.FC<AppIssuesViewProps> = ({
   const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
   const platform = typeof navigator !== 'undefined' ? navigator.platform : 'Web';
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!description.trim()) {
       setError(
@@ -102,7 +102,7 @@ export const AppIssuesView: React.FC<AppIssuesViewProps> = ({
 
       const fullDescription = `[प्रकार: ${typeLabel}]\n\n${description.trim()}\n\n---\n[तकनीकी विवरण / Diagnostics]:\nApp Version: v2.1.0\nPlatform: ${platform}\nOnline Status: ${isOnline ? 'Online' : 'Offline'}\nUser Agent: ${userAgent.slice(0, 80)}...`;
 
-      const created = createComplaint({
+      const created = await createComplaint({
         category: 'app_issue',
         ward: citizen.ward || 4,
         landmark: 'मैहर सेवा मोबाइल ऐप (IT Admin Cell)',
@@ -113,11 +113,13 @@ export const AppIssuesView: React.FC<AppIssuesViewProps> = ({
       });
 
       setSubmittedComplaint(created);
-    } catch {
+    } catch (err) {
       setError(
-        language === 'hi'
-          ? 'शिकायत दर्ज करने में समस्या आई। पुनः प्रयास करें।'
-          : 'Failed to report app issue. Please try again.'
+        err instanceof Error && err.message
+          ? err.message
+          : language === 'hi'
+            ? 'शिकायत दर्ज करने में समस्या आई। पुनः प्रयास करें।'
+            : 'Failed to report app issue. Please try again.'
       );
     } finally {
       setIsSubmitting(false);

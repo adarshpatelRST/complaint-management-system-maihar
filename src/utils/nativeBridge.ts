@@ -1,4 +1,4 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { Geolocation } from '@capacitor/geolocation';
 import { Browser } from '@capacitor/browser';
@@ -113,4 +113,24 @@ export async function openExternalUrl(url: string): Promise<void> {
     return;
   }
   window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+interface VoiceInputPlugin {
+  listen(options: { lang: string; prompt: string }): Promise<{ text: string }>;
+}
+
+const VoiceInput = registerPlugin<VoiceInputPlugin>('VoiceInput');
+
+/**
+ * Triggers Android's native speech-to-text dialog inside Capacitor WebView.
+ */
+export async function listenNativeSpeech(language: 'hi' | 'en'): Promise<string> {
+  const res = await VoiceInput.listen({
+    lang: language === 'hi' ? 'hi-IN' : 'en-IN',
+    prompt:
+      language === 'hi'
+        ? 'कृपया अपनी शिकायत का विवरण स्पष्ट रूप से बोलें...'
+        : 'Speak clearly to describe your issue...',
+  });
+  return (res.text || '').trim();
 }
