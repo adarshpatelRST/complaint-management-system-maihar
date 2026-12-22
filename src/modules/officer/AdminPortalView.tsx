@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   Building2,
@@ -179,6 +179,29 @@ export const AdminPortalView: React.FC = () => {
     photos?: string;
   }>({});
   const [searchNews, setSearchNews] = useState('');
+
+  useEffect(() => {
+    const onOfficerBack = (e: Event) => {
+      if (viewingComplaintId) {
+        e.preventDefault();
+        setViewingComplaintId(null);
+      } else if (showAddEmp) {
+        e.preventDefault();
+        setShowAddEmp(false);
+      } else if (showAddNotice) {
+        e.preventDefault();
+        setShowAddNotice(false);
+      } else if (showWorkModal) {
+        e.preventDefault();
+        setShowWorkModal(false);
+      } else if (showNewsModal) {
+        e.preventDefault();
+        setShowNewsModal(false);
+      }
+    };
+    window.addEventListener('mnp-officer-back', onOfficerBack);
+    return () => window.removeEventListener('mnp-officer-back', onOfficerBack);
+  }, [viewingComplaintId, showAddEmp, showAddNotice, showWorkModal, showNewsModal]);
 
   if (viewingComplaintId) {
     return (

@@ -16,6 +16,7 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { ICON_CIRCLE_THEMES, UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
 import { formatDateTime, formatDurationMs, getMapsPinUrl } from '../../utils/format';
+import { openExternalUrl } from '../../utils/nativeBridge';
 
 export const FieldStaffView: React.FC = () => {
   const {
@@ -28,6 +29,17 @@ export const FieldStaffView: React.FC = () => {
   } = useApp();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onOfficerBack = (e: Event) => {
+      if (selectedId) {
+        e.preventDefault();
+        setSelectedId(null);
+      }
+    };
+    window.addEventListener('mnp-officer-back', onOfficerBack);
+    return () => window.removeEventListener('mnp-officer-back', onOfficerBack);
+  }, [selectedId]);
   const [afterPhoto, setAfterPhoto] = useState<string | undefined>(undefined);
   const [remark, setRemark] = useState('');
   const [photoError, setPhotoError] = useState('');
@@ -199,15 +211,14 @@ export const FieldStaffView: React.FC = () => {
           )}
 
           {selectedComplaint.lat !== undefined && selectedComplaint.lng !== undefined && (
-            <a
-              href={getMapsPinUrl(selectedComplaint.lat, selectedComplaint.lng)}
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
+              type="button"
+              onClick={() => void openExternalUrl(getMapsPinUrl(selectedComplaint.lat!, selectedComplaint.lng!))}
               className={`${UI.btnOutline} w-full text-xs text-[var(--mnp-primary)] flex items-center justify-center gap-1.5`}
             >
               <ExternalLink className="w-4 h-4" />
               <span>{t.openInMaps}</span>
-            </a>
+            </button>
           )}
 
           {canStart && (

@@ -730,6 +730,38 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.rpc_officer_me(p_token TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_sess app_sessions%ROWTYPE;
+  v_emp employees%ROWTYPE;
+BEGIN
+  v_sess := public._app_require_employee(p_token, NULL);
+  SELECT * INTO v_emp FROM employees WHERE id = v_sess.user_id AND active IS TRUE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Invalid or inactive employee account' USING ERRCODE = '28000';
+  END IF;
+
+  RETURN jsonb_build_object(
+    'employee', jsonb_build_object(
+      'id', v_emp.id,
+      'empCode', v_emp.emp_code,
+      'nameHi', v_emp.name_hi,
+      'nameEn', v_emp.name_en,
+      'mobile', v_emp.mobile,
+      'role', v_emp.role,
+      'department', v_emp.department_id,
+      'wards', '[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]'::jsonb,
+      'active', v_emp.active
+    )
+  );
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.rpc_logout(p_token TEXT)
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -1858,6 +1890,7 @@ DECLARE
     'rpc_citizen_update_profile(text,text,integer)',
     'rpc_citizen_delete_me(text)',
     'rpc_officer_login(text,text)',
+    'rpc_officer_me(text)',
     'rpc_logout(text)',
     'rpc_citizen_get_complaints(text)',
     'rpc_citizen_create_complaint(text,text,integer,text,double precision,double precision,text,text)',

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
@@ -23,6 +23,7 @@ import { ICON_CIRCLE_THEMES, UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
 import { ComplaintCategoryId, ComplaintStatus } from '../../types';
 import { formatDateTime, formatDurationMs } from '../../utils/format';
+import { exportCsvFile } from '../../utils/nativeBridge';
 import { OfficerComplaintDetail } from './OfficerComplaintDetail';
 
 interface CmoDashboardViewProps {
@@ -33,6 +34,17 @@ export const CmoDashboardView: React.FC<CmoDashboardViewProps> = ({ role = 'cmo'
   const { complaints, employees, payments, notices, language, t, showToast } = useApp();
   const [activeTab, setActiveTab] = useState<'analytics' | 'requests'>('analytics');
   const [viewingId, setViewingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onOfficerBack = (e: Event) => {
+      if (viewingId) {
+        e.preventDefault();
+        setViewingId(null);
+      }
+    };
+    window.addEventListener('mnp-officer-back', onOfficerBack);
+    return () => window.removeEventListener('mnp-officer-back', onOfficerBack);
+  }, [viewingId]);
 
   // All Requests filter state
   const [query, setQuery] = useState('');
@@ -160,7 +172,7 @@ export const CmoDashboardView: React.FC<CmoDashboardViewProps> = ({ role = 'cmo'
     );
   }
 
-  const handleExportCsv = () => {
+  const handleExportCsv = async () => {
     const headers = [
       'ID',
       'Citizen',
@@ -189,16 +201,13 @@ export const CmoDashboardView: React.FC<CmoDashboardViewProps> = ({ role = 'cmo'
       ];
     });
     const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `maihar-${role}-complaints-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    showToast(t.exportCsvBtn, t.csvExportedToast, 'Info');
+    const filename = `maihar-${role}-complaints-${new Date().toISOString().slice(0, 10)}.csv`;
+    try {
+      await exportCsvFile(filename, csv);
+      showToast(t.exportCsvBtn, t.csvExportedToast, 'Info');
+    } catch {
+      showToast(t.exportCsvBtn, language === 'hi' ? 'CSV एक्सपोर्ट विफल रहा।' : 'CSV export failed.', 'Info');
+    }
   };
 
   return (

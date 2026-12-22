@@ -37,6 +37,20 @@ export const DeptOfficerView: React.FC = () => {
 
   const [viewingId, setViewingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onOfficerBack = (e: Event) => {
+      if (viewingId) {
+        e.preventDefault();
+        setViewingId(null);
+      } else if (editingId) {
+        e.preventDefault();
+        setEditingId(null);
+      }
+    };
+    window.addEventListener('mnp-officer-back', onOfficerBack);
+    return () => window.removeEventListener('mnp-officer-back', onOfficerBack);
+  }, [viewingId, editingId]);
   const [selectedStaff, setSelectedStaff] = useState<string>('');
   const [assignNote, setAssignNote] = useState('');
 

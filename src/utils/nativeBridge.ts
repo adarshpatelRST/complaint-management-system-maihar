@@ -119,7 +119,12 @@ interface VoiceInputPlugin {
   listen(options: { lang: string; prompt: string }): Promise<{ text: string }>;
 }
 
+interface FileExportPlugin {
+  shareCsv(options: { filename: string; content: string }): Promise<{ uri: string }>;
+}
+
 const VoiceInput = registerPlugin<VoiceInputPlugin>('VoiceInput');
+const FileExport = registerPlugin<FileExportPlugin>('FileExport');
 
 /**
  * Triggers Android's native speech-to-text dialog inside Capacitor WebView.
@@ -133,4 +138,25 @@ export async function listenNativeSpeech(language: 'hi' | 'en'): Promise<string>
         : 'Speak clearly to describe your issue...',
   });
   return (res.text || '').trim();
+}
+
+/**
+ * Exports a CSV file: opens Android native share/save sheet on Capacitor,
+ * or triggers a standard browser download on Web.
+ */
+export async function exportCsvFile(filename: string, csvContent: string): Promise<void> {
+  if (Capacitor.isNativePlatform()) {
+    await FileExport.shareCsv({ filename, content: csvContent });
+    return;
+  }
+
+  const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }

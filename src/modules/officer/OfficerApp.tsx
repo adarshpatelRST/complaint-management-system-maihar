@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { App as CapApp } from '@capacitor/app';
 import {
   KeyRound,
   LogIn,
@@ -10,6 +11,7 @@ import { CATEGORIES } from '../../constants';
 import { CAN_SWITCH_PORTAL } from '../../config/appFlavor';
 import { TopBar } from '../../components/TopBar';
 import { apiClient, isLiveApiEnabled } from '../../services/apiClient';
+import { isNativeApp } from '../../utils/nativeBridge';
 import { UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
 import { AdminPortalView } from './AdminPortalView';
@@ -33,6 +35,20 @@ export const OfficerApp: React.FC = () => {
   const [pin, setPin] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    const listenerPromise = CapApp.addListener('backButton', () => {
+      const event = new CustomEvent('mnp-officer-back', { cancelable: true });
+      window.dispatchEvent(event);
+      if (!event.defaultPrevented) {
+        void CapApp.exitApp();
+      }
+    });
+    return () => {
+      void listenerPromise.then((handle) => handle.remove());
+    };
+  }, []);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -81,7 +97,7 @@ export const OfficerApp: React.FC = () => {
   const isAuthenticated = Boolean(loggedInEmployee && officerRole);
 
   return (
-    <div className="flex-1 flex flex-col min-h-0">
+    <div className="flex-1 flex flex-col min-h-0 safe-bottom">
       <TopBar
         title={topTitle}
         rightAction={

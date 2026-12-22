@@ -5,7 +5,7 @@ import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { env } from '../config/env.js';
 import { query } from '../db/pool.js';
-import { AuthPayload, requireAuth, requireCitizen, signAccessToken, signRefreshToken } from '../middleware/auth.js';
+import { AuthPayload, requireAuth, requireCitizen, requireEmployeeRoles, signAccessToken, signRefreshToken } from '../middleware/auth.js';
 import { sendOtpSms } from '../services/smsService.js';
 
 export const authRoutes = Router();
@@ -342,6 +342,42 @@ authRoutes.get('/citizen/me', requireAuth, requireCitizen, async (req, res) => {
     return;
   }
   res.json({ citizen: { ...result.rows[0], isAuthenticated: true } });
+});
+
+authRoutes.get('/officer/me', requireAuth, requireEmployeeRoles(), async (req, res) => {
+  const result = await query<{
+    id: string;
+    emp_code: string;
+    name_hi: string;
+    name_en: string;
+    mobile: string;
+    role: AuthPayload['role'];
+    department_id: string;
+    active: boolean;
+  }>(
+    `SELECT id, emp_code, name_hi, name_en, mobile, role, department_id, active
+     FROM employees
+     WHERE id = $1 AND active = true`,
+    [req.auth!.sub]
+  );
+  const emp = result.rows[0];
+  if (!emp) {
+    res.status(401).json({ error: 'Invalid or inactive employee account' });
+    return;
+  }
+  res.json({
+    employee: {
+      id: emp.id,
+      empCode: emp.emp_code,
+      nameHi: emp.name_hi,
+      nameEn: emp.name_en,
+      mobile: emp.mobile,
+      role: emp.role,
+      department: emp.department_id,
+      wards: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+      active: emp.active,
+    },
+  });
 });
 
 authRoutes.patch('/citizen/me', requireAuth, requireCitizen, async (req, res) => {

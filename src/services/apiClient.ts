@@ -37,7 +37,16 @@ export function setTokens(tokens: AuthTokens | null) {
       localStorage.setItem(TOKEN_STORAGE_KEY, JSON.stringify(tokens));
     }
   } catch {
-    // Ignore storage quota errors
+    // Reclaim quota from legacy bloated state snapshots so auth tokens always persist
+    if (tokens) {
+      try {
+        localStorage.removeItem('maihar_nagar_palika_demo_v7');
+        localStorage.removeItem('maihar_nagar_palika_portal_v1');
+        localStorage.setItem(TOKEN_STORAGE_KEY, JSON.stringify(tokens));
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
   }
 }
 
@@ -347,6 +356,15 @@ export const apiClient = {
   },
 
   // Auth - Officer
+  getMyOfficerProfile() {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ employee: Employee }>('rpc_officer_me', {
+        p_token: requireAccessToken(),
+      });
+    }
+    return apiRequest<{ employee: Employee }>('/auth/officer/me');
+  },
+
   async loginOfficer(identifier: string, password: string) {
     const data = isAmplifyBackendMode()
       ? await amplifyRpc<{

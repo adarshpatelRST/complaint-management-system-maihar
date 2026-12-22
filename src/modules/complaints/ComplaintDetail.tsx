@@ -16,6 +16,7 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
 import { formatDateTime, formatDurationMs, getMapsPinUrl } from '../../utils/format';
+import { openExternalUrl } from '../../utils/nativeBridge';
 
 interface ComplaintDetailProps {
   complaintId: string;
@@ -164,15 +165,14 @@ export const ComplaintDetail: React.FC<ComplaintDetailProps> = ({ complaintId, o
           )}
 
           {complaint.lat !== undefined && complaint.lng !== undefined && (
-            <a
-              href={getMapsPinUrl(complaint.lat, complaint.lng)}
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
+              type="button"
+              onClick={() => void openExternalUrl(getMapsPinUrl(complaint.lat!, complaint.lng!))}
               className={`${UI.btnOutline} w-full text-xs text-[var(--mnp-primary)] flex items-center justify-center gap-1.5`}
             >
               <ExternalLink className="w-3.5 h-3.5" />
               <span>{t.openInMaps}</span>
-            </a>
+            </button>
           )}
         </div>
       </div>

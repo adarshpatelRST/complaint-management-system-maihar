@@ -118,7 +118,7 @@ const CitizenShell: React.FC = () => {
 
     if (guestView === 'login' || guestView === 'register') {
       return (
-        <div className="flex-1 flex flex-col min-h-0 overflow-y-auto phone-scroll bg-[var(--mnp-bg)]">
+        <div className="flex-1 flex flex-col min-h-0 overflow-y-auto phone-scroll safe-bottom bg-[var(--mnp-bg)]">
           <div className="w-full max-w-md mx-auto flex-1 flex flex-col">
             <OnboardingView
               initialTab={guestView}
@@ -146,7 +146,7 @@ const CitizenShell: React.FC = () => {
     return (
       <div className="flex-1 flex flex-col min-h-0">
         <TopBar title={guestTitleMap[guestView]} onBack={() => setGuestView('front')} />
-        <main className="flex-1 overflow-y-auto phone-scroll bg-[var(--mnp-bg)]">
+        <main className="flex-1 overflow-y-auto phone-scroll safe-bottom bg-[var(--mnp-bg)]">
           <Suspense fallback={<LazyFallback />}>
             {guestView === 'garbage' && <GarbageVanView />}
             {guestView === 'temple' && <TempleView />}

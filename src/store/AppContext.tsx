@@ -151,26 +151,105 @@ function sortByCreatedDesc<T extends { id?: string; createdAt?: string }>(items:
     .map((entry) => entry.item);
 }
 
+function stripInlineDataUri(value?: string): string | undefined {
+  if (!value) return value;
+  return value.startsWith('data:') && value.length > 2048 ? undefined : value;
+}
+
+function serializeStateForStorage(
+  state: PersistedState,
+  compact = isLiveApiEnabled()
+): PersistedState {
+  const loggedInEmp = state.loggedInEmployeeId
+    ? state.employees.find((e) => e.id === state.loggedInEmployeeId)
+    : undefined;
+
+  if (compact) {
+    return {
+      ...state,
+      citizens: [],
+      employees: loggedInEmp ? [loggedInEmp] : [],
+      complaints: [],
+      taxAccounts: [],
+      payments: [],
+      notices: [],
+      lostAndFound: [],
+      notifications: [],
+      waterTankerBookings: [],
+      jcbBookings: [],
+      achievements: [],
+      news: [],
+    };
+  }
+
+  return {
+    ...state,
+    complaints: state.complaints.map((c) => ({
+      ...c,
+      beforePhoto: stripInlineDataUri(c.beforePhoto),
+      afterPhoto: stripInlineDataUri(c.afterPhoto),
+    })),
+    achievements: state.achievements.map((a) => ({
+      ...a,
+      photo: stripInlineDataUri(a.photo),
+      photoBefore: stripInlineDataUri(a.photoBefore),
+      photoAfter: stripInlineDataUri(a.photoAfter),
+      photos: a.photos?.map((p) => stripInlineDataUri(p)).filter((p): p is string => Boolean(p)),
+    })),
+    news: state.news.map((n) => ({
+      ...n,
+      photo: stripInlineDataUri(n.photo),
+      photos: n.photos?.map((p) => stripInlineDataUri(p)).filter((p): p is string => Boolean(p)),
+    })),
+  };
+}
+
+function persistStateToStorage(state: PersistedState) {
+  try {
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(serializeStateForStorage(state)));
+  } catch {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(serializeStateForStorage(state, true)));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+}
+
 function loadState(): PersistedState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return buildInitialState();
     const parsed = JSON.parse(raw) as Partial<PersistedState>;
     const fallback = buildInitialState();
-    const citizenState = { ...fallback.citizen, ...(parsed.citizen || {}) };
-    const officerAuthenticated = Boolean(parsed.loggedInEmployeeId && parsed.officerRole);
+    const live = isLiveApiEnabled();
+    const tokens = live ? getTokens() : null;
+
+    const citizenState = live && !tokens
+      ? { ...fallback.citizen, isAuthenticated: false }
+      : { ...fallback.citizen, ...(parsed.citizen || {}) };
+
+    const officerAuthenticated = live
+      ? Boolean(tokens && (tokens.userType === 'employee' || (parsed.loggedInEmployeeId && parsed.officerRole)))
+      : Boolean(parsed.loggedInEmployeeId && parsed.officerRole);
+
     const initialMode = resolveInitialAppMode(parsed.appMode);
     const safeInitialMode: AppMode =
       initialMode === 'officer' && citizenState.isAuthenticated && APP_FLAVOR !== 'officer'
         ? 'citizen'
         : initialMode === 'citizen' && officerAuthenticated && APP_FLAVOR !== 'citizen'
           ? 'officer'
-          : initialMode;
+          : officerAuthenticated && APP_FLAVOR !== 'citizen' && !citizenState.isAuthenticated
+            ? 'officer'
+            : initialMode;
     return {
       ...fallback,
       ...parsed,
       appMode: safeInitialMode,
       citizen: citizenState,
+      loggedInEmployeeId: live && !tokens ? null : (parsed.loggedInEmployeeId ?? fallback.loggedInEmployeeId),
+      officerRole: live && !tokens ? null : (parsed.officerRole ?? fallback.officerRole),
       citizens:
         Array.isArray(parsed.citizens) && parsed.citizens.length > 0
           ? parsed.citizens
@@ -350,11 +429,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore quota exceeded in extreme cases with large photos
-    }
+    persistStateToStorage(state);
   }, [state]);
 
   useEffect(() => {
@@ -377,6 +452,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         apiClient.getMyJcbBookings().catch(() => null),
         apiClient.getMyNotifications().catch(() => null),
       ]);
+      const stillHasToken = Boolean(getTokens());
       setState((prev) => ({
         ...prev,
         citizen: profileRes?.citizen
@@ -386,7 +462,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               name: profileRes.citizen.name,
               ward: profileRes.citizen.ward,
             }
-          : prev.citizen,
+          : !stillHasToken
+            ? {
+                isAuthenticated: false,
+                mobile: '',
+                name: '',
+                ward: DEFAULT_CITIZEN_WARD,
+              }
+            : prev.citizen,
         complaints: compRes?.complaints ?? prev.complaints,
         waterTankerBookings: tankerRes?.bookings ?? prev.waterTankerBookings,
         jcbBookings: jcbRes?.bookings ?? prev.jcbBookings,
@@ -400,19 +483,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const syncLiveOfficerData = async () => {
     if (!isLiveApiEnabled() || !getTokens()) return;
     try {
-      const [compRes, empRes, tankerRes, jcbRes] = await Promise.all([
+      const [meRes, compRes, empRes, tankerRes, jcbRes] = await Promise.all([
+        apiClient.getMyOfficerProfile().catch(() => null),
         apiClient.getScopedOfficerComplaints().catch(() => null),
         apiClient.getAdminEmployees().catch(() => null),
         apiClient.getAdminTankerBookings().catch(() => null),
         apiClient.getAdminJcbBookings().catch(() => null),
       ]);
-      setState((prev) => ({
-        ...prev,
-        complaints: compRes?.complaints ? sortByCreatedDesc(compRes.complaints) : prev.complaints,
-        employees: empRes?.employees?.length ? sortByCreatedDesc(empRes.employees) : prev.employees,
-        waterTankerBookings: tankerRes?.bookings ?? prev.waterTankerBookings,
-        jcbBookings: jcbRes?.bookings ?? prev.jcbBookings,
-      }));
+      const stillHasToken = Boolean(getTokens());
+      setState((prev) => {
+        if (!stillHasToken) {
+          return {
+            ...prev,
+            loggedInEmployeeId: null,
+            officerRole: null,
+          };
+        }
+        const restoredEmp = meRes?.employee;
+        let nextEmployees = empRes?.employees?.length
+          ? sortByCreatedDesc(empRes.employees)
+          : prev.employees;
+        if (restoredEmp) {
+          const exists = nextEmployees.some(
+            (e) => e.id === restoredEmp.id || e.empCode === restoredEmp.empCode
+          );
+          nextEmployees = exists
+            ? nextEmployees.map((e) =>
+                e.id === restoredEmp.id || e.empCode === restoredEmp.empCode
+                  ? { ...e, ...restoredEmp }
+                  : e
+              )
+            : [restoredEmp, ...nextEmployees];
+        }
+        return {
+          ...prev,
+          ...(restoredEmp
+            ? {
+                appMode: APP_FLAVOR === 'citizen' ? prev.appMode : ('officer' as AppMode),
+                loggedInEmployeeId: restoredEmp.id,
+                officerRole: restoredEmp.role,
+              }
+            : {}),
+          complaints: compRes?.complaints ? sortByCreatedDesc(compRes.complaints) : prev.complaints,
+          employees: nextEmployees,
+          waterTankerBookings: tankerRes?.bookings ?? prev.waterTankerBookings,
+          jcbBookings: jcbRes?.bookings ?? prev.jcbBookings,
+        };
+      });
     } catch {
       // Keep current state on network failure
     }

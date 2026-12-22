@@ -239,7 +239,7 @@ export const FrontPageView: React.FC<FrontPageViewProps> = ({
       </header>
 
       {/* Scrollable Front Page Body */}
-      <main className="flex-1 overflow-y-auto phone-scroll">
+      <main className="flex-1 overflow-y-auto phone-scroll safe-bottom">
         <div className="max-w-7xl mx-auto w-full p-4 lg:p-6 space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
             {/* 1. City Photo Carousel */}
