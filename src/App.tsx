@@ -20,6 +20,7 @@ import { OnboardingView } from './modules/onboarding/OnboardingView';
 import { ProfileView } from './modules/profile/ProfileView';
 import { ServicesHub } from './modules/services/ServicesHub';
 import { AppProvider, useApp } from './store/AppContext';
+import { APP_FLAVOR } from './config/appFlavor';
 import { CitizenScreen, CitizenTab, ComplaintCategoryId, PlaceTypeId } from './types';
 import { E_NAGARPALIKA_PORTAL_URL } from './constants';
 import { AppIssuesView } from './modules/app_issues/AppIssuesView';
@@ -375,13 +376,20 @@ const CitizenShell: React.FC = () => {
 };
 
 const MainApp: React.FC = () => {
-  const { appMode } = useApp();
+  const { appMode, citizen, loggedInEmployee, officerRole } = useApp();
+  const isOfficerAuthenticated = Boolean(loggedInEmployee && officerRole);
+  const shouldShowCitizen =
+    citizen.isAuthenticated && APP_FLAVOR !== 'officer'
+      ? true
+      : isOfficerAuthenticated && APP_FLAVOR !== 'citizen'
+        ? false
+        : appMode === 'citizen';
 
   return (
     <PhoneShell>
       <OfflineIndicator />
       <NotificationToast />
-      {appMode === 'citizen' ? (
+      {shouldShowCitizen ? (
         <CitizenShell />
       ) : (
         <Suspense fallback={<LazyFallback />}>

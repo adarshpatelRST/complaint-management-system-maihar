@@ -159,11 +159,20 @@ function loadState(): PersistedState {
     if (!raw) return buildInitialState();
     const parsed = JSON.parse(raw) as Partial<PersistedState>;
     const fallback = buildInitialState();
+    const citizenState = { ...fallback.citizen, ...(parsed.citizen || {}) };
+    const officerAuthenticated = Boolean(parsed.loggedInEmployeeId && parsed.officerRole);
+    const initialMode = resolveInitialAppMode(parsed.appMode);
+    const safeInitialMode: AppMode =
+      initialMode === 'officer' && citizenState.isAuthenticated && APP_FLAVOR !== 'officer'
+        ? 'citizen'
+        : initialMode === 'citizen' && officerAuthenticated && APP_FLAVOR !== 'citizen'
+          ? 'officer'
+          : initialMode;
     return {
       ...fallback,
       ...parsed,
-      appMode: resolveInitialAppMode(parsed.appMode),
-      citizen: { ...fallback.citizen, ...(parsed.citizen || {}) },
+      appMode: safeInitialMode,
+      citizen: citizenState,
       citizens:
         Array.isArray(parsed.citizens) && parsed.citizens.length > 0
           ? parsed.citizens
@@ -412,6 +421,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const path = window.location.pathname.toLowerCase();
+    const portalParam = new URLSearchParams(window.location.search).get('portal')?.toLowerCase();
+    if (
+      state.citizen.isAuthenticated &&
+      APP_FLAVOR !== 'officer' &&
+      (portalParam === 'officer' || path.endsWith('/officer') || path.includes('/officer/'))
+    ) {
+      showToast(
+        state.language === 'hi' ? 'लॉगआउट आवश्यक' : 'Logout Required',
+        'Please logout from the Citizen App before switching to the Officer App.',
+        'Info'
+      );
+    } else if (
+      state.loggedInEmployeeId &&
+      state.officerRole &&
+      APP_FLAVOR !== 'citizen' &&
+      portalParam === 'citizen'
+    ) {
+      showToast(
+        state.language === 'hi' ? 'लॉगआउट आवश्यक' : 'Logout Required',
+        'Please logout from the Officer App before switching to the Citizen App.',
+        'Info'
+      );
+    }
+  }, []);
+
+  useEffect(() => {
     if (!isLiveApiEnabled()) return;
     let cancelled = false;
     Promise.allSettled([
@@ -499,7 +536,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const setAppMode = (appMode: AppMode) => {
     if (APP_FLAVOR === 'citizen' && appMode !== 'citizen') return;
     if (APP_FLAVOR === 'officer' && appMode !== 'officer') return;
-    setState((prev) => ({ ...prev, appMode }));
+    if (appMode === 'officer' && state.citizen.isAuthenticated) {
+      showToast(
+        state.language === 'hi' ? 'लॉगआउट आवश्यक' : 'Logout Required',
+        'Please logout from the Citizen App before switching to the Officer App.',
+        'Info'
+      );
+      return;
+    }
+    if (appMode === 'citizen' && state.loggedInEmployeeId && state.officerRole) {
+      showToast(
+        state.language === 'hi' ? 'लॉगआउट आवश्यक' : 'Logout Required',
+        'Please logout from the Officer App before switching to the Citizen App.',
+        'Info'
+      );
+      return;
+    }
+    setState((prev) => {
+      if (appMode === 'officer' && prev.citizen.isAuthenticated) {
+        return prev;
+      }
+      if (appMode === 'citizen' && prev.loggedInEmployeeId && prev.officerRole) {
+        return prev;
+      }
+      return { ...prev, appMode };
+    });
   };
 
   const setOfficerRole = (officerRole: OfficerRole | null) => {
@@ -594,12 +655,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const signOutCitizen = () => {
     apiClient.logout();
+    setToast(null);
     setState((prev) => ({
       ...prev,
       citizen: {
         ...prev.citizen,
         isAuthenticated: false,
+        ...(isLiveApiEnabled() ? { mobile: '', name: '' } : {}),
       },
+      loggedInEmployeeId: null,
+      officerRole: null,
     }));
   };
 
@@ -708,10 +773,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const logoutEmployee = () => {
     apiClient.logout();
+    setToast(null);
     setState((prev) => ({
       ...prev,
       loggedInEmployeeId: null,
       officerRole: null,
+      citizen: {
+        ...prev.citizen,
+        isAuthenticated: false,
+      },
     }));
   };
 
