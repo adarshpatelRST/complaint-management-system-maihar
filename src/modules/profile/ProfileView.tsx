@@ -294,7 +294,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 type="button"
                 disabled={deletingAccount}
                 onClick={handleConfirmDeleteAccount}
-                className="min-h-[44px] px-4 rounded-[12px] bg-[var(--mnp-danger)] hover:opacity-90 text-white text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-60"
+                className={`${UI.btnOutline} min-h-[44px] px-4 rounded-[12px] bg-[var(--mnp-danger)] hover:opacity-90 text-dark text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-60`}
               >
                 <Trash2 className="w-4 h-4" />
                 <span>
