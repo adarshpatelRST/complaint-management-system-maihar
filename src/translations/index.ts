@@ -379,6 +379,11 @@ export interface Translations {
   citizenLoginHint: string;
   citizenRegisterTitle: string;
   citizenRegisterHint: string;
+  citizenPinPlaceholder: string;
+  citizenCreatePinPlaceholder: string;
+  citizenConfirmPinPlaceholder: string;
+  errInvalidCitizenPin: string;
+  errCitizenPinMismatch: string;
   errCitizenNotFound: string;
   errCitizenAlreadyExists: string;
   quickDemoCitizens: string;
@@ -846,12 +851,17 @@ export const TRANSLATIONS: Record<Language, Translations> = {
 
     citizenLoginTab: 'नागरिक लॉगिन',
     citizenRegisterTab: 'नया पंजीकरण',
-    citizenLoginTitle: 'पंजीकृत मोबाइल से लॉगिन करें',
-    citizenLoginHint: 'अपना पंजीकृत 10 अंकों का मोबाइल नंबर दर्ज करें।',
+    citizenLoginTitle: 'पंजीकृत मोबाइल व पिन से लॉगिन करें',
+    citizenLoginHint: 'अपना पंजीकृत 10 अंकों का मोबाइल नंबर और 4 अंकों का सुरक्षा पिन दर्ज करें।',
     citizenRegisterTitle: 'नया नागरिक खाता बनाएं',
-    citizenRegisterHint: 'पहली बार उपयोग कर रहे हैं? अपना नाम, वार्ड व मोबाइल दर्ज करें।',
+    citizenRegisterHint: 'पहली बार पंजीकरण हेतु नाम, वार्ड, मोबाइल और 4 अंकों का पिन दर्ज कर OTP से सत्यापित करें।',
+    citizenPinPlaceholder: '4 अंकों का लॉगिन पिन दर्ज करें',
+    citizenCreatePinPlaceholder: '4 अंकों का लॉगिन पिन बनाएं (उदा. 1234)',
+    citizenConfirmPinPlaceholder: '4 अंकों का पिन पुनः दर्ज करें',
+    errInvalidCitizenPin: 'कृपया 4 अंकों का वैध संख्यात्मक पिन दर्ज करें।',
+    errCitizenPinMismatch: 'दोनों पिन मेल नहीं खा रहे हैं। कृपया एक जैसा 4 अंकों का पिन दर्ज करें।',
     errCitizenNotFound: 'यह मोबाइल नंबर पंजीकृत नहीं है। कृपया "नया पंजीकरण" टैब से खाता बनाएं।',
-    errCitizenAlreadyExists: 'यह मोबाइल नंबर पहले से पंजीकृत है। कृपया "नागरिक लॉगिन" से प्रवेश करें।',
+    errCitizenAlreadyExists: 'यह मोबाइल नंबर पहले से पंजीकृत है। कृपया अपने पिन से "नागरिक लॉगिन" करें।',
     quickDemoCitizens: '',
     switchToEmployeeLogin: 'कर्मचारी / अधिकारी / एडमिन लॉगिन पर जाएं',
     switchToCitizenLogin: 'नागरिक लॉगिन पर वापस जाएं',
@@ -1408,12 +1418,17 @@ export const TRANSLATIONS: Record<Language, Translations> = {
 
     citizenLoginTab: 'Citizen Login',
     citizenRegisterTab: 'Sign Up',
-    citizenLoginTitle: 'Sign in with registered mobile',
-    citizenLoginHint: 'Enter your registered 10-digit mobile number.',
+    citizenLoginTitle: 'Sign in with mobile & PIN',
+    citizenLoginHint: 'Enter your registered 10-digit mobile number and 4-digit PIN.',
     citizenRegisterTitle: 'Create new citizen account',
-    citizenRegisterHint: 'New citizen? Enter your mobile, name, and ward to register.',
+    citizenRegisterHint: 'Enter your mobile, name, ward, and a 4-digit PIN, then verify with OTP.',
+    citizenPinPlaceholder: 'Enter 4-digit PIN',
+    citizenCreatePinPlaceholder: 'Create 4-digit login PIN',
+    citizenConfirmPinPlaceholder: 'Confirm 4-digit login PIN',
+    errInvalidCitizenPin: 'Please enter a valid 4-digit numeric PIN.',
+    errCitizenPinMismatch: 'PIN and Confirm PIN do not match.',
     errCitizenNotFound: 'Mobile number not registered. Please use the Sign Up tab to register.',
-    errCitizenAlreadyExists: 'This mobile number is already registered. Please switch to Citizen Login.',
+    errCitizenAlreadyExists: 'This mobile number is already registered. Please log in with your PIN.',
     quickDemoCitizens: '',
     switchToEmployeeLogin: 'Go to Employee / Officer / Admin Login',
     switchToCitizenLogin: 'Back to Citizen Login',

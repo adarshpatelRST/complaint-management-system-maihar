@@ -34,6 +34,14 @@ CREATE TABLE IF NOT EXISTS app_sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_app_sessions_user ON app_sessions (user_id, expires_at DESC);
 
+-- Ensure citizens has pin_hash column on already-initialized databases.
+DO $$
+BEGIN
+  IF to_regclass('public.citizens') IS NOT NULL THEN
+    ALTER TABLE citizens ADD COLUMN IF NOT EXISTS pin_hash TEXT;
+  END IF;
+END $$;
+
 -- Ensure news_articles allows 'alert' category even on already-initialized databases.
 DO $$
 BEGIN
@@ -385,11 +393,11 @@ END;
 $$;
 
 -- -----------------------------------------------------------------------------
--- 5. AUTHENTICATION (Citizen OTP/Bypass & Officer Password Auth)
+-- 5. AUTHENTICATION (Citizen Signup OTP + PIN Login & Officer Password Auth)
 -- -----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.rpc_citizen_otp_send(
   p_mobile TEXT,
-  p_purpose TEXT DEFAULT 'citizen_login'
+  p_purpose TEXT DEFAULT 'citizen_register'
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -400,16 +408,20 @@ DECLARE
   v_mobile TEXT;
   v_bypass BOOLEAN;
   v_code TEXT;
+  v_pin_hash TEXT;
 BEGIN
   v_mobile := regexp_replace(COALESCE(p_mobile, ''), '\D', '', 'g');
   IF v_mobile !~ '^[6-9]\d{9}$' THEN
     RAISE EXCEPTION 'Valid 10-digit Indian mobile number required' USING ERRCODE = '22023';
   END IF;
 
-  IF p_purpose = 'citizen_login' THEN
-    IF NOT EXISTS (SELECT 1 FROM citizens WHERE mobile = v_mobile AND deleted_at IS NULL) THEN
-      RAISE EXCEPTION 'Citizen not registered. Please sign up first.' USING ERRCODE = 'P0002';
-    END IF;
+  IF COALESCE(p_purpose, 'citizen_register') <> 'citizen_register' THEN
+    RAISE EXCEPTION 'Login uses your 4-digit PIN. OTP is only used during sign up.' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT pin_hash INTO v_pin_hash FROM citizens WHERE mobile = v_mobile AND deleted_at IS NULL;
+  IF FOUND AND v_pin_hash IS NOT NULL THEN
+    RAISE EXCEPTION 'This mobile number is already registered. Please login with your PIN.' USING ERRCODE = '23505';
   END IF;
 
   SELECT otp_bypass_enabled, otp_bypass_code INTO v_bypass, v_code
@@ -428,11 +440,14 @@ BEGIN
 END;
 $$;
 
+DROP FUNCTION IF EXISTS public.rpc_citizen_otp_verify(text, text, text, integer);
+
 CREATE OR REPLACE FUNCTION public.rpc_citizen_otp_verify(
   p_mobile TEXT,
   p_otp TEXT,
   p_name TEXT DEFAULT NULL,
-  p_ward_id INTEGER DEFAULT NULL
+  p_ward_id INTEGER DEFAULT NULL,
+  p_pin TEXT DEFAULT NULL
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -441,6 +456,7 @@ SET search_path = public
 AS $$
 DECLARE
   v_mobile TEXT;
+  v_pin TEXT;
   v_bypass BOOLEAN;
   v_code TEXT;
   v_citizen citizens%ROWTYPE;
@@ -450,6 +466,11 @@ BEGIN
   v_mobile := regexp_replace(COALESCE(p_mobile, ''), '\D', '', 'g');
   IF v_mobile !~ '^[6-9]\d{9}$' THEN
     RAISE EXCEPTION 'Valid 10-digit Indian mobile number required' USING ERRCODE = '22023';
+  END IF;
+
+  v_pin := trim(COALESCE(p_pin, ''));
+  IF v_pin !~ '^\d{4}$' THEN
+    RAISE EXCEPTION 'Please set a valid 4-digit PIN.' USING ERRCODE = '22023';
   END IF;
 
   SELECT otp_bypass_enabled, otp_bypass_code INTO v_bypass, v_code
@@ -478,14 +499,81 @@ BEGIN
 
   SELECT * INTO v_citizen FROM citizens WHERE mobile = v_mobile AND deleted_at IS NULL;
 
-  IF NOT FOUND THEN
-    IF p_name IS NULL OR length(trim(p_name)) < 2 OR p_ward_id IS NULL THEN
-      RAISE EXCEPTION 'Citizen not registered. Please sign up first.' USING ERRCODE = '22023';
+  IF FOUND THEN
+    IF v_citizen.pin_hash IS NOT NULL THEN
+      RAISE EXCEPTION 'This mobile number is already registered. Please login with your PIN.' USING ERRCODE = '23505';
     END IF;
 
-    INSERT INTO citizens (mobile, name, ward_id)
-    VALUES (v_mobile, trim(p_name), p_ward_id)
+    UPDATE citizens
+    SET name = COALESCE(NULLIF(trim(COALESCE(p_name, '')), ''), name),
+        ward_id = COALESCE(p_ward_id, ward_id),
+        pin_hash = crypt(v_pin, gen_salt('bf', 10)),
+        updated_at = NOW()
+    WHERE id = v_citizen.id
     RETURNING * INTO v_citizen;
+  ELSE
+    IF p_name IS NULL OR length(trim(p_name)) < 2 OR p_ward_id IS NULL THEN
+      RAISE EXCEPTION 'Name and ward are required to complete sign up.' USING ERRCODE = '22023';
+    END IF;
+
+    INSERT INTO citizens (mobile, name, ward_id, pin_hash)
+    VALUES (v_mobile, trim(p_name), p_ward_id, crypt(v_pin, gen_salt('bf', 10)))
+    RETURNING * INTO v_citizen;
+  END IF;
+
+  v_token := public._app_create_session('citizen', v_citizen.id, v_citizen.mobile, NULL, NULL, NULL, v_citizen.name);
+
+  RETURN jsonb_build_object(
+    'accessToken', v_token,
+    'refreshToken', v_token,
+    'citizen', jsonb_build_object(
+      'id', v_citizen.id,
+      'mobile', v_citizen.mobile,
+      'name', v_citizen.name,
+      'ward', v_citizen.ward_id,
+      'isAuthenticated', TRUE
+    )
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.rpc_citizen_pin_login(
+  p_mobile TEXT,
+  p_pin TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_mobile TEXT;
+  v_pin TEXT;
+  v_citizen citizens%ROWTYPE;
+  v_token TEXT;
+BEGIN
+  v_mobile := regexp_replace(COALESCE(p_mobile, ''), '\D', '', 'g');
+  v_pin := trim(COALESCE(p_pin, ''));
+
+  IF v_mobile !~ '^[6-9]\d{9}$' THEN
+    RAISE EXCEPTION 'Valid 10-digit Indian mobile number required' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_pin !~ '^\d{4}$' THEN
+    RAISE EXCEPTION 'Please enter your 4-digit PIN.' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT * INTO v_citizen FROM citizens WHERE mobile = v_mobile AND deleted_at IS NULL;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Mobile number not registered. Please sign up first.' USING ERRCODE = 'P0002';
+  END IF;
+
+  IF v_citizen.pin_hash IS NULL THEN
+    RAISE EXCEPTION 'PIN not set for this account. Please sign up with OTP to set a 4-digit PIN.' USING ERRCODE = '28000';
+  END IF;
+
+  IF crypt(v_pin, v_citizen.pin_hash) <> v_citizen.pin_hash THEN
+    RAISE EXCEPTION 'Incorrect PIN. Please check and try again.' USING ERRCODE = '28000';
   END IF;
 
   v_token := public._app_create_session('citizen', v_citizen.id, v_citizen.mobile, NULL, NULL, NULL, v_citizen.name);
@@ -1697,7 +1785,8 @@ DECLARE
     'rpc_upload_media(text,text,text,text,text)',
     'rpc_get_media_batch(uuid[])',
     'rpc_citizen_otp_send(text,text)',
-    'rpc_citizen_otp_verify(text,text,text,integer)',
+    'rpc_citizen_otp_verify(text,text,text,integer,text)',
+    'rpc_citizen_pin_login(text,text)',
     'rpc_citizen_me(text)',
     'rpc_citizen_update_profile(text,text,integer)',
     'rpc_citizen_delete_me(text)',

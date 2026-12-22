@@ -248,6 +248,7 @@ export interface CitizenAccount {
   mobile: string;
   name: string;
   ward: number;
+  pin?: string;
   registeredAt: string;
 }
 

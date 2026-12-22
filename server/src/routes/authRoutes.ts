@@ -12,7 +12,7 @@ export const authRoutes = Router();
 
 const sendOtpSchema = z.object({
   mobile: z.string().regex(/^[6-9]\d{9}$/, 'Valid 10-digit Indian mobile number required'),
-  purpose: z.enum(['citizen_login', 'citizen_register']).default('citizen_login'),
+  purpose: z.enum(['citizen_login', 'citizen_register']).default('citizen_register'),
 });
 
 authRoutes.post('/citizen/otp/send', async (req, res) => {
@@ -24,12 +24,18 @@ authRoutes.post('/citizen/otp/send', async (req, res) => {
 
   const { mobile, purpose } = parsed.data;
 
-  if (purpose === 'citizen_login') {
-    const existing = await query(`SELECT id FROM citizens WHERE mobile = $1 AND deleted_at IS NULL`, [mobile]);
-    if (existing.rowCount === 0) {
-      res.status(404).json({ error: 'Citizen not registered. Please sign up first.' });
-      return;
-    }
+  if (purpose !== 'citizen_register') {
+    res.status(400).json({ error: 'Login uses your 4-digit PIN. OTP is only used during sign up.' });
+    return;
+  }
+
+  const existing = await query<{ id: string; pin_hash: string | null }>(
+    `SELECT id, pin_hash FROM citizens WHERE mobile = $1 AND deleted_at IS NULL`,
+    [mobile]
+  );
+  if ((existing.rowCount || 0) > 0 && existing.rows[0]?.pin_hash) {
+    res.status(409).json({ error: 'This mobile number is already registered. Please login with your PIN.' });
+    return;
   }
 
   if (env.bypassOtp) {
@@ -77,16 +83,22 @@ const verifyOtpSchema = z.object({
   otp: z.string().min(4).max(6),
   name: z.string().min(2).max(120).optional(),
   wardId: z.number().int().min(1).max(30).optional(),
+  pin: z.string().regex(/^\d{4}$/, 'Please set a valid 4-digit PIN.').optional(),
 });
 
 authRoutes.post('/citizen/otp/verify', async (req, res) => {
   const parsed = verifyOtpSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: 'Invalid mobile or OTP format' });
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid mobile or OTP format' });
     return;
   }
 
-  const { mobile, otp, name, wardId } = parsed.data;
+  const { mobile, otp, name, wardId, pin } = parsed.data;
+  if (!pin) {
+    res.status(400).json({ error: 'Please set a valid 4-digit PIN.' });
+    return;
+  }
+
   const isBypassed = env.bypassOtp && otp === env.bypassOtpCode;
 
   if (!isBypassed) {
@@ -118,25 +130,101 @@ authRoutes.post('/citizen/otp/verify', async (req, res) => {
     await query(`UPDATE otp_sessions SET verified_at = NOW() WHERE id = $1`, [session.id]);
   }
 
-  let citizenRes = await query<{ id: string; mobile: string; name: string; ward_id: number }>(
-    `SELECT id, mobile, name, ward_id FROM citizens WHERE mobile = $1 AND deleted_at IS NULL`,
+  const pinHash = await bcrypt.hash(pin, 10);
+  let citizenRes = await query<{ id: string; mobile: string; name: string; ward_id: number; pin_hash: string | null }>(
+    `SELECT id, mobile, name, ward_id, pin_hash FROM citizens WHERE mobile = $1 AND deleted_at IS NULL`,
     [mobile]
   );
 
-  if (citizenRes.rowCount === 0) {
+  if ((citizenRes.rowCount || 0) > 0) {
+    const existing = citizenRes.rows[0];
+    if (existing.pin_hash) {
+      res.status(409).json({ error: 'This mobile number is already registered. Please login with your PIN.' });
+      return;
+    }
+    citizenRes = await query(
+      `UPDATE citizens
+       SET name = COALESCE(NULLIF($1, ''), name),
+           ward_id = COALESCE($2, ward_id),
+           pin_hash = $3,
+           updated_at = NOW()
+       WHERE id = $4
+       RETURNING id, mobile, name, ward_id, pin_hash`,
+      [name?.trim() || '', wardId ?? null, pinHash, existing.id]
+    );
+  } else {
     if (!name || !wardId) {
       res.status(400).json({ error: 'Name and wardId are required to complete registration' });
       return;
     }
     citizenRes = await query(
-      `INSERT INTO citizens (mobile, name, ward_id)
-       VALUES ($1, $2, $3)
-       RETURNING id, mobile, name, ward_id`,
-      [mobile, name.trim(), wardId]
+      `INSERT INTO citizens (mobile, name, ward_id, pin_hash)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id, mobile, name, ward_id, pin_hash`,
+      [mobile, name.trim(), wardId, pinHash]
     );
   }
 
   const citizen = citizenRes.rows[0];
+  const payload: AuthPayload = {
+    sub: citizen.id,
+    userType: 'citizen',
+    mobile: citizen.mobile,
+    name: citizen.name,
+  };
+
+  res.json({
+    accessToken: signAccessToken(payload),
+    refreshToken: signRefreshToken(payload),
+    citizen: {
+      id: citizen.id,
+      mobile: citizen.mobile,
+      name: citizen.name,
+      ward: citizen.ward_id,
+      isAuthenticated: true,
+    },
+  });
+});
+
+authRoutes.post('/citizen/login', async (req, res) => {
+  const loginSchema = z.object({
+    mobile: z.string().regex(/^[6-9]\d{9}$/, 'Valid 10-digit Indian mobile number required'),
+    pin: z.string().regex(/^\d{4}$/, 'Please enter your 4-digit PIN.'),
+  });
+  const parsed = loginSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid mobile or PIN format' });
+    return;
+  }
+
+  const { mobile, pin } = parsed.data;
+  const citizenRes = await query<{
+    id: string;
+    mobile: string;
+    name: string;
+    ward_id: number;
+    pin_hash: string | null;
+  }>(
+    `SELECT id, mobile, name, ward_id, pin_hash FROM citizens WHERE mobile = $1 AND deleted_at IS NULL`,
+    [mobile]
+  );
+
+  const citizen = citizenRes.rows[0];
+  if (!citizen) {
+    res.status(404).json({ error: 'Mobile number not registered. Please sign up first.' });
+    return;
+  }
+  if (!citizen.pin_hash) {
+    res.status(401).json({ error: 'PIN not set for this account. Please sign up with OTP to set a 4-digit PIN.' });
+    return;
+  }
+
+  const matched = await bcrypt.compare(pin, citizen.pin_hash);
+  if (!matched) {
+    res.status(401).json({ error: 'Incorrect PIN. Please check and try again.' });
+    return;
+  }
+
   const payload: AuthPayload = {
     sub: citizen.id,
     userType: 'citizen',

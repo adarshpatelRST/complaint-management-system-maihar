@@ -230,7 +230,7 @@ async function apiRequest<T>(
 
 export const apiClient = {
   // Auth - Citizen
-  sendCitizenOtp(mobile: string, purpose: 'citizen_login' | 'citizen_register') {
+  sendCitizenOtp(mobile: string, purpose: 'citizen_register' = 'citizen_register') {
     if (isAmplifyBackendMode()) {
       return amplifyRpc<{
         ok: boolean;
@@ -245,7 +245,13 @@ export const apiClient = {
     );
   },
 
-  async verifyCitizenOtp(payload: { mobile: string; otp: string; name?: string; wardId?: number }) {
+  async verifyCitizenOtp(payload: {
+    mobile: string;
+    otp: string;
+    name?: string;
+    wardId?: number;
+    pin?: string;
+  }) {
     const data = isAmplifyBackendMode()
       ? await amplifyRpc<{
         accessToken: string;
@@ -256,6 +262,7 @@ export const apiClient = {
         p_otp: payload.otp,
         p_name: payload.name ?? null,
         p_ward_id: payload.wardId ?? null,
+        p_pin: payload.pin ?? null,
       })
       : await apiRequest<{
         accessToken: string;
@@ -264,6 +271,28 @@ export const apiClient = {
       }>('/auth/citizen/otp/verify', {
         method: 'POST',
         body: JSON.stringify(payload),
+      });
+    setTokens({ accessToken: data.accessToken, refreshToken: data.refreshToken });
+    return data.citizen;
+  },
+
+  async loginCitizenWithPin(mobile: string, pin: string) {
+    const data = isAmplifyBackendMode()
+      ? await amplifyRpc<{
+        accessToken: string;
+        refreshToken: string;
+        citizen: CitizenProfile & { id: string };
+      }>('rpc_citizen_pin_login', {
+        p_mobile: mobile,
+        p_pin: pin,
+      })
+      : await apiRequest<{
+        accessToken: string;
+        refreshToken: string;
+        citizen: CitizenProfile & { id: string };
+      }>('/auth/citizen/login', {
+        method: 'POST',
+        body: JSON.stringify({ mobile, pin }),
       });
     setTokens({ accessToken: data.accessToken, refreshToken: data.refreshToken });
     return data.citizen;

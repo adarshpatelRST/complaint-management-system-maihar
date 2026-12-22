@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS citizens (
   mobile VARCHAR(10) UNIQUE NOT NULL,
   name TEXT NOT NULL,
   ward_id INTEGER NOT NULL REFERENCES wards(id),
+  pin_hash TEXT, -- 4-digit login PIN hash (set during OTP-verified signup)
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   deleted_at TIMESTAMPTZ -- soft delete for Play Store / App Store account deletion compliance

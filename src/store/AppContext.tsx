@@ -268,9 +268,13 @@ interface AppContextValue extends PersistedState {
 
   // Citizen Auth
   findCitizenByMobile: (mobile: string) => CitizenAccount | undefined;
-  loginCitizen: (mobile: string) => { ok: boolean; error?: string };
-  registerCitizen: (mobile: string, name: string, ward: number) => void;
-  completeOnboarding: (mobile: string, name: string, ward: number) => void;
+  loginCitizen: (
+    mobile: string,
+    pin?: string,
+    syncedCitizen?: { name: string; ward: number }
+  ) => { ok: boolean; error?: string };
+  registerCitizen: (mobile: string, name: string, ward: number, pin?: string) => void;
+  completeOnboarding: (mobile: string, name: string, ward: number, pin?: string) => void;
   signOutCitizen: () => void;
   deleteCitizenAccount: () => Promise<void>;
   updateCitizenWard: (ward: number) => void;
@@ -576,11 +580,70 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return state.citizens.find((c) => c.mobile === cleaned);
   };
 
-  const loginCitizen = (mobile: string): { ok: boolean; error?: string } => {
+  const loginCitizen = (
+    mobile: string,
+    pin?: string,
+    syncedCitizen?: { name: string; ward: number }
+  ): { ok: boolean; error?: string } => {
     const cleaned = mobile.replace(/\D/g, '');
+    if (syncedCitizen) {
+      const cleanName = syncedCitizen.name.trim() || DEFAULT_CITIZEN_NAME;
+      setState((prev) => {
+        const exists = prev.citizens.some((c) => c.mobile === cleaned);
+        const nextCitizens = exists
+          ? prev.citizens.map((c) =>
+            c.mobile === cleaned
+              ? { ...c, name: cleanName, ward: syncedCitizen.ward, ...(pin ? { pin } : {}) }
+              : c
+          )
+          : [
+            ...prev.citizens,
+            {
+              mobile: cleaned,
+              name: cleanName,
+              ward: syncedCitizen.ward,
+              ...(pin ? { pin } : {}),
+              registeredAt: new Date().toISOString(),
+            },
+          ];
+        return {
+          ...prev,
+          citizens: nextCitizens,
+          citizen: {
+            isAuthenticated: true,
+            mobile: cleaned,
+            name: cleanName,
+            ward: syncedCitizen.ward,
+          },
+        };
+      });
+      pushNotification(
+        'लॉगिन सफल',
+        'Login verified',
+        `मैहर नगर पालिका सेवा में स्वागत है, ${cleanName}।`,
+        `Welcome back to Maihar Nagar Palika Seva, ${cleanName}.`,
+        'SMS',
+        undefined,
+        cleaned
+      );
+      if (isLiveApiEnabled() && getTokens()) {
+        void syncLiveCitizenData();
+      }
+      return { ok: true };
+    }
+
     const found = state.citizens.find((c) => c.mobile === cleaned);
     if (!found) {
       return { ok: false, error: TRANSLATIONS[state.language].errCitizenNotFound };
+    }
+    if (found.pin && found.pin !== (pin || '').trim()) {
+      return {
+        ok: false,
+        error:
+          state.language === 'hi'
+            ? 'गलत पिन। कृपया पुनः जांच कर प्रयास करें।'
+            : 'Incorrect PIN. Please check and try again.',
+      };
     }
     setState((prev) => ({
       ...prev,
@@ -606,14 +669,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true };
   };
 
-  const registerCitizen = (mobile: string, name: string, ward: number) => {
+  const registerCitizen = (mobile: string, name: string, ward: number, pin?: string) => {
     const cleaned = mobile.replace(/\D/g, '');
     const cleanName = name.trim() || DEFAULT_CITIZEN_NAME;
     setState((prev) => {
       const exists = prev.citizens.some((c) => c.mobile === cleaned);
       const nextCitizens = exists
         ? prev.citizens.map((c) =>
-          c.mobile === cleaned ? { ...c, name: cleanName, ward } : c
+          c.mobile === cleaned ? { ...c, name: cleanName, ward, ...(pin ? { pin } : {}) } : c
         )
         : [
           ...prev.citizens,
@@ -621,6 +684,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             mobile: cleaned,
             name: cleanName,
             ward,
+            ...(pin ? { pin } : {}),
             registeredAt: new Date().toISOString(),
           },
         ];
@@ -649,8 +713,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const completeOnboarding = (mobile: string, name: string, ward: number) => {
-    registerCitizen(mobile, name, ward);
+  const completeOnboarding = (mobile: string, name: string, ward: number, pin?: string) => {
+    registerCitizen(mobile, name, ward, pin);
   };
 
   const signOutCitizen = () => {

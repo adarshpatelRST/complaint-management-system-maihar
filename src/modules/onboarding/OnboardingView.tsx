@@ -3,6 +3,9 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  Eye,
+  EyeOff,
+  KeyRound,
   Landmark,
   LogIn,
   MapPin,
@@ -47,6 +50,9 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
   const [mobile, setMobile] = useState('');
   const [name, setName] = useState('');
   const [ward, setWard] = useState<number>(WARDS[0]?.id || 1);
+  const [pin, setPin] = useState('');
+  const [confirmPin, setConfirmPin] = useState('');
+  const [showPin, setShowPin] = useState(false);
   const [otp, setOtp] = useState('');
   const [sessionOtp, setSessionOtp] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -60,6 +66,9 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
     setOtp('');
     setSessionOtp('');
     setMobile('');
+    setPin('');
+    setConfirmPin('');
+    setShowPin(false);
   }, [initialTab]);
 
   useEffect(() => {
@@ -78,12 +87,14 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
     setSessionOtp('');
     setMobile('');
     setName('');
+    setPin('');
+    setConfirmPin('');
+    setShowPin(false);
   };
 
   const dispatchOtp = async (cleanedMobile: string) => {
     if (isLiveApiEnabled()) {
-      const purpose = authTab === 'login' ? 'citizen_login' : 'citizen_register';
-      const res = await apiClient.sendCitizenOtp(cleanedMobile, purpose);
+      const res = await apiClient.sendCitizenOtp(cleanedMobile, 'citizen_register');
       if (res.devOtp) {
         setSessionOtp(res.devOtp);
         showToast(
@@ -110,35 +121,61 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
     );
   };
 
-  const handleSendOtp = async (e: React.FormEvent) => {
+  const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = mobile.replace(/\D/g, '');
+    const cleanPin = pin.trim();
     if (!/^[6-9]\d{9}$/.test(cleaned)) {
       setError(t.errInvalidMobile);
       return;
     }
 
-    if (!isLiveApiEnabled()) {
-      if (authTab === 'login') {
-        const existing = findCitizenByMobile(cleaned);
-        if (!existing) {
-          setError(t.errCitizenNotFound);
-          return;
-        }
-        setName(existing.name);
-        setWard(existing.ward);
-      } else {
-        if (findCitizenByMobile(cleaned)) {
-          setError(t.errCitizenAlreadyExists);
-          return;
-        }
-        if (name.trim().length < 2) {
-          setError(t.errInvalidName);
-          return;
-        }
+    // Login uses mobile + PIN directly (never OTP)
+    if (authTab === 'login') {
+      if (!/^\d{4}$/.test(cleanPin)) {
+        setError(t.errInvalidCitizenPin);
+        return;
       }
-    } else if (authTab === 'register' && name.trim().length < 2) {
+
+      setError('');
+      setIsSubmitting(true);
+      try {
+        if (isLiveApiEnabled()) {
+          const verifiedCitizen = await apiClient.loginCitizenWithPin(cleaned, cleanPin);
+          loginCitizen(verifiedCitizen.mobile, cleanPin, {
+            name: verifiedCitizen.name,
+            ward: verifiedCitizen.ward,
+          });
+          return;
+        }
+
+        const res = loginCitizen(cleaned, cleanPin);
+        if (!res.ok && res.error) {
+          setError(res.error);
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : t.errInvalidCitizenPin);
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
+    // Sign Up: validate profile + 4-digit PIN, then send OTP
+    if (name.trim().length < 2) {
       setError(t.errInvalidName);
+      return;
+    }
+    if (!/^\d{4}$/.test(cleanPin)) {
+      setError(t.errInvalidCitizenPin);
+      return;
+    }
+    if (cleanPin !== confirmPin.trim()) {
+      setError(t.errCitizenPinMismatch);
+      return;
+    }
+    if (!isLiveApiEnabled() && findCitizenByMobile(cleaned)) {
+      setError(t.errCitizenAlreadyExists);
       return;
     }
 
@@ -149,14 +186,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
 
       if (BYPASS_OTP) {
         if (!isLiveApiEnabled()) {
-          if (authTab === 'login') {
-            const res = loginCitizen(cleaned);
-            if (!res.ok && res.error) {
-              setError(res.error);
-            }
-          } else {
-            registerCitizen(cleaned, name.trim(), ward);
-          }
+          registerCitizen(cleaned, name.trim(), ward, cleanPin);
           return;
         }
 
@@ -164,9 +194,11 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
           const verifiedCitizen = await apiClient.verifyCitizenOtp({
             mobile: cleaned,
             otp: BYPASS_OTP_CODE,
-            ...(authTab === 'register' ? { name: name.trim(), wardId: ward } : {}),
+            name: name.trim(),
+            wardId: ward,
+            pin: cleanPin,
           });
-          registerCitizen(verifiedCitizen.mobile, verifiedCitizen.name, verifiedCitizen.ward);
+          registerCitizen(verifiedCitizen.mobile, verifiedCitizen.name, verifiedCitizen.ward, cleanPin);
           return;
         } catch (bypassErr) {
           // If backend doesn't have BYPASS_OTP=true enabled, fall back to normal OTP step
@@ -205,6 +237,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanOtp = otp.trim();
+    const cleanPin = pin.trim();
     if (cleanOtp.length < 4) {
       setError(t.errInvalidOtp);
       return;
@@ -217,9 +250,11 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
         const verifiedCitizen = await apiClient.verifyCitizenOtp({
           mobile,
           otp: cleanOtp,
-          ...(authTab === 'register' ? { name: name.trim(), wardId: ward } : {}),
+          name: name.trim(),
+          wardId: ward,
+          pin: cleanPin,
         });
-        registerCitizen(verifiedCitizen.mobile, verifiedCitizen.name, verifiedCitizen.ward);
+        registerCitizen(verifiedCitizen.mobile, verifiedCitizen.name, verifiedCitizen.ward, cleanPin);
         return;
       }
 
@@ -228,14 +263,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
         return;
       }
 
-      if (authTab === 'login') {
-        const res = loginCitizen(mobile);
-        if (!res.ok && res.error) {
-          setError(res.error);
-        }
-      } else {
-        registerCitizen(mobile, name.trim(), ward);
-      }
+      registerCitizen(mobile, name.trim(), ward, cleanPin);
     } catch (err) {
       setError(err instanceof Error ? err.message : t.errInvalidOtp);
     } finally {
@@ -345,7 +373,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
           )}
 
           {step === 'form' ? (
-            <form onSubmit={handleSendOtp} className="space-y-3.5">
+            <form onSubmit={handleFormSubmit} className="space-y-3.5">
               {/* Mobile Input */}
               <div className="flex items-center rounded-[12px] border border-[var(--mnp-border-strong)] bg-[var(--mnp-input-bg)] shadow-xs overflow-hidden focus-within:bg-[var(--mnp-surface)] focus-within:border-[var(--mnp-primary)] focus-within:ring-2 focus-within:ring-[var(--mnp-primary)]/20">
                 <span className="pl-3.5 pr-2.5 text-sm font-bold text-[var(--mnp-primary)] flex items-center gap-1.5 shrink-0">
@@ -405,6 +433,59 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 </>
               )}
 
+              {/* 4-digit PIN (entered for Login or created during Sign Up) */}
+              <div className="relative">
+                <KeyRound className="w-4 h-4 text-[var(--mnp-primary)] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  id="onboard-pin"
+                  type={showPin ? 'text' : 'password'}
+                  inputMode="numeric"
+                  maxLength={4}
+                  autoComplete={authTab === 'login' ? 'current-password' : 'new-password'}
+                  value={pin}
+                  onChange={(e) => {
+                    setPin(e.target.value.replace(/\D/g, '').slice(0, 4));
+                    setError('');
+                  }}
+                  placeholder={
+                    authTab === 'login' ? t.citizenPinPlaceholder : t.citizenCreatePinPlaceholder
+                  }
+                  aria-label={
+                    authTab === 'login' ? t.citizenPinPlaceholder : t.citizenCreatePinPlaceholder
+                  }
+                  className={`${UI.input} pl-10 pr-11 min-h-[50px] shadow-xs tabular-nums tracking-widest`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPin((v) => !v)}
+                  aria-label={showPin ? 'Hide PIN' : 'Show PIN'}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-2 text-[var(--mnp-text-muted)] hover:text-[var(--mnp-primary)]"
+                >
+                  {showPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+
+              {authTab === 'register' && (
+                <div className="relative">
+                  <KeyRound className="w-4 h-4 text-[var(--mnp-primary)] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    id="onboard-confirm-pin"
+                    type={showPin ? 'text' : 'password'}
+                    inputMode="numeric"
+                    maxLength={4}
+                    autoComplete="new-password"
+                    value={confirmPin}
+                    onChange={(e) => {
+                      setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 4));
+                      setError('');
+                    }}
+                    placeholder={t.citizenConfirmPinPlaceholder}
+                    aria-label={t.citizenConfirmPinPlaceholder}
+                    className={`${UI.input} pl-10 min-h-[50px] shadow-xs tabular-nums tracking-widest`}
+                  />
+                </div>
+              )}
+
               {error && (
                 <p className={UI.errorText} role="alert">
                   {error}
@@ -417,20 +498,20 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 className={`${UI.btnPrimary} w-full min-h-[50px] flex items-center justify-center gap-2 disabled:opacity-60`}
               >
                 <span>
-                  {BYPASS_OTP
-                    ? authTab === 'login'
-                      ? t.citizenLoginTab
-                      : t.citizenRegisterTab
-                    : t.sendOtp}
+                  {authTab === 'login'
+                    ? t.citizenLoginTab
+                    : BYPASS_OTP
+                      ? t.citizenRegisterTab
+                      : t.sendOtp}
                 </span>
                 <ArrowRight className="w-4 h-4" />
               </button>
 
-              {BYPASS_OTP && (
+              {BYPASS_OTP && authTab === 'register' && (
                 <p className="text-[11px] text-center font-semibold text-[var(--mnp-primary)] bg-[var(--mnp-primary-soft)] rounded-[10px] px-3 py-2">
                   {language === 'hi'
-                    ? 'QA / Dev मोड: OTP सत्यापन बाईपास सक्रिय है'
-                    : 'QA / Dev Mode: OTP bypass enabled via VITE_BYPASS_OTP'}
+                    ? 'QA / Dev मोड: पंजीकरण पर OTP सत्यापन बाईपास सक्रिय है'
+                    : 'QA / Dev Mode: Sign up OTP bypass enabled via VITE_BYPASS_OTP'}
                 </p>
               )}
             </form>
