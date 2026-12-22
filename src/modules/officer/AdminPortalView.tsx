@@ -373,7 +373,7 @@ export const AdminPortalView: React.FC = () => {
     setWorkDescHi(item.descriptionHi);
     setWorkDescEn(item.descriptionEn);
     setWorkCompletionDate(item.completionDate);
-    setWorkWard(item.ward || 1);
+    setWorkWard(item.ward);
     setWorkBudget(item.budget || '');
     setWorkMetricValue(item.keyMetric?.value || '');
     setWorkMetricLabelHi(item.keyMetric?.labelHi || '');
@@ -381,7 +381,7 @@ export const AdminPortalView: React.FC = () => {
     setWorkPhotos(
       item.photos && item.photos.length > 0
         ? collectDistinctImages(item.photos)
-        : collectDistinctImages([item.photo, item.photoAfter, item.photoBefore])
+        : collectDistinctImages([item.photoBefore, item.photoAfter, item.photo])
     );
     setWorkErrors({});
     setShowWorkModal(true);

@@ -3,6 +3,7 @@ import path from 'path';
 import { pathToFileURL } from 'url';
 import bcrypt from 'bcryptjs';
 import { pool, query } from './pool.js';
+import { seedWorksAndNews } from './seedWorksAndNews.js';
 
 const WARDS_SEED = [
   { id: 1, nameHi: 'वार्ड 1 - शारदा देवी पहाड़ी मार्ग / देवीजी', nameEn: 'Ward 1 - Sharda Devi Hill Road / Deviji', lat: 24.2525, lng: 80.7425 },
@@ -95,6 +96,8 @@ export async function runDbInit() {
     const rpcSql = fs.readFileSync(rpcSchemaPath, 'utf8');
     await pool.query(rpcSql);
   }
+
+  await seedWorksAndNews();
 
   console.log('Database schema & initial master records verified successfully.');
 }

@@ -39,7 +39,7 @@ publicRoutes.get('/works', async (req, res) => {
            created_at AS "createdAt"
     FROM municipal_works
     ${category ? 'WHERE category = $1' : ''}
-    ORDER BY created_at DESC`;
+    ORDER BY sort_order ASC, created_at DESC`;
   const result = await query(sql, category ? [category] : []);
   res.json({ works: result.rows });
 });

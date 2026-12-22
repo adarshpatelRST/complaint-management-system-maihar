@@ -760,6 +760,13 @@ export const apiClient = {
     const payload = {
       ...patch,
       ...('ward' in patch ? { ward: patch.ward ?? null } : {}),
+      ...('photo' in patch ? { photo: normalizePgMediaRef(patch.photo) ?? null } : {}),
+      ...('photoBefore' in patch
+        ? { photoBefore: normalizePgMediaRef(patch.photoBefore) ?? null }
+        : {}),
+      ...('photoAfter' in patch
+        ? { photoAfter: normalizePgMediaRef(patch.photoAfter) ?? null }
+        : {}),
     };
     if (isAmplifyBackendMode()) {
       return amplifyRpc<{ ok: boolean }>('rpc_admin_update_work', {
@@ -767,13 +774,6 @@ export const apiClient = {
         p_id: id,
         p_patch: {
           ...payload,
-          ...(patch.photo !== undefined ? { photo: normalizePgMediaRef(patch.photo) } : {}),
-          ...(patch.photoBefore !== undefined
-            ? { photoBefore: normalizePgMediaRef(patch.photoBefore) }
-            : {}),
-          ...(patch.photoAfter !== undefined
-            ? { photoAfter: normalizePgMediaRef(patch.photoAfter) }
-            : {}),
           ...(patch.photos !== undefined
             ? { photos: patch.photos.map((p) => normalizePgMediaRef(p) || p) }
             : {}),
@@ -814,13 +814,16 @@ export const apiClient = {
   },
 
   updateNews(id: string, patch: Partial<NewsItem>) {
+    const payload = {
+      ...patch,
+      ...('photo' in patch ? { photo: normalizePgMediaRef(patch.photo) ?? null } : {}),
+    };
     if (isAmplifyBackendMode()) {
       return amplifyRpc<{ ok: boolean }>('rpc_admin_update_news', {
         p_token: requireAccessToken(),
         p_id: id,
         p_patch: {
-          ...patch,
-          ...(patch.photo !== undefined ? { photo: normalizePgMediaRef(patch.photo) } : {}),
+          ...payload,
           ...(patch.photos !== undefined
             ? { photos: patch.photos.map((p) => normalizePgMediaRef(p) || p) }
             : {}),
@@ -829,7 +832,7 @@ export const apiClient = {
     }
     return apiRequest<{ ok: boolean }>(`/officer/admin/news/${id}`, {
       method: 'PATCH',
-      body: JSON.stringify(patch),
+      body: JSON.stringify(payload),
     });
   },
 

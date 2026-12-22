@@ -20,8 +20,6 @@ import {
   SEED_WARD_DIRECTORY,
   SEED_WATER_TANKER_BOOKINGS,
   SEED_JCB_BOOKINGS,
-  SEED_ACHIEVEMENTS,
-  SEED_NEWS,
 } from '../data/seedData';
 import { TRANSLATIONS, Translations } from '../translations';
 import {
@@ -121,8 +119,8 @@ function buildInitialState(): PersistedState {
     helplines: HELPLINES,
     waterTankerBookings: live ? [] : SEED_WATER_TANKER_BOOKINGS,
     jcbBookings: live ? [] : SEED_JCB_BOOKINGS,
-    achievements: SEED_ACHIEVEMENTS,
-    news: SEED_NEWS,
+    achievements: [],
+    news: [],
   };
 }
 
@@ -230,15 +228,11 @@ function loadState(): PersistedState {
           ? parsed.jcbBookings
           : fallback.jcbBookings,
       achievements:
-        Array.isArray(parsed.achievements) &&
-        parsed.achievements.length >= 13 &&
-        !parsed.achievements.some((a: AchievementItem) => a.id === 'ach-1' || a.id === 'ach-2') &&
-        (parsed.achievements[0]?.photo?.includes('work_01_sdmf_drain') ||
-          parsed.achievements[0]?.photo?.includes('sdmf'))
+        !isLiveApiEnabled() && Array.isArray(parsed.achievements)
           ? parsed.achievements
           : fallback.achievements,
       news:
-        Array.isArray(parsed.news) && parsed.news.length > 0
+        !isLiveApiEnabled() && Array.isArray(parsed.news)
           ? parsed.news
           : fallback.news,
     };
@@ -468,8 +462,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...prev,
         notices: boot?.notices?.length ? sortByCreatedDesc(boot.notices) : prev.notices,
         templeFeed: boot?.templeFeed ? boot.templeFeed : prev.templeFeed,
-        achievements: works?.works?.length ? sortByCreatedDesc(works.works) : prev.achievements,
-        news: news?.news?.length ? sortByCreatedDesc(news.news) : prev.news,
+        achievements: works ? works.works : prev.achievements,
+        news: news ? sortByCreatedDesc(news.news) : prev.news,
       }));
     });
 
@@ -1669,15 +1663,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     urls: string[] | undefined,
     folder: 'works' | 'news',
     prefix: string
-  ): Promise<string[] | undefined> => {
-    if (!urls) return undefined;
-    return Promise.all(
-      urls.map((img, idx) =>
-        img?.startsWith('data:')
-          ? apiClient.uploadDataUrlToPostgres(img, folder, `${prefix}-${idx + 1}.jpg`)
-          : Promise.resolve(img)
-      )
+  ): Promise<{ list: string[] | undefined; uploadedByDataUrl: Map<string, string> }> => {
+    const uploadedByDataUrl = new Map<string, string>();
+    if (!urls) return { list: undefined, uploadedByDataUrl };
+    const list = await Promise.all(
+      urls.map(async (img, idx) => {
+        if (!img?.startsWith('data:')) return img;
+        const existing = uploadedByDataUrl.get(img);
+        if (existing) return existing;
+        const uploaded = await apiClient.uploadDataUrlToPostgres(img, folder, `${prefix}-${idx + 1}.jpg`);
+        uploadedByDataUrl.set(img, uploaded);
+        return uploaded;
+      })
     );
+    return { list, uploadedByDataUrl };
+  };
+
+  const resolveSingleMedia = async (
+    val: string | undefined,
+    uploadedByDataUrl: Map<string, string>,
+    folder: 'works' | 'news',
+    fileName: string
+  ): Promise<string | undefined> => {
+    if (!val || !val.startsWith('data:')) return val;
+    return uploadedByDataUrl.get(val) || apiClient.uploadDataUrlToPostgres(val, folder, fileName);
   };
 
   const addAchievement: AppContextValue['addAchievement'] = (item) => {
@@ -1691,17 +1700,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (isLiveApiEnabled() && getTokens()) {
       void (async () => {
         try {
-          const [uploadedPhotos, uploadedMain, uploadedBefore, uploadedAfter] = await Promise.all([
-            uploadImageList(item.photos, 'works', newId),
-            item.photo?.startsWith('data:')
-              ? apiClient.uploadDataUrlToPostgres(item.photo, 'works', `${newId}-main.jpg`)
-              : Promise.resolve(item.photo),
-            item.photoBefore?.startsWith('data:')
-              ? apiClient.uploadDataUrlToPostgres(item.photoBefore, 'works', `${newId}-before.jpg`)
-              : Promise.resolve(item.photoBefore),
-            item.photoAfter?.startsWith('data:')
-              ? apiClient.uploadDataUrlToPostgres(item.photoAfter, 'works', `${newId}-after.jpg`)
-              : Promise.resolve(item.photoAfter),
+          const { list: uploadedPhotos, uploadedByDataUrl } = await uploadImageList(
+            item.photos,
+            'works',
+            newId
+          );
+          const [uploadedMain, uploadedBefore, uploadedAfter] = await Promise.all([
+            resolveSingleMedia(item.photo, uploadedByDataUrl, 'works', `${newId}-main.jpg`),
+            resolveSingleMedia(item.photoBefore, uploadedByDataUrl, 'works', `${newId}-before.jpg`),
+            resolveSingleMedia(item.photoAfter, uploadedByDataUrl, 'works', `${newId}-after.jpg`),
           ]);
           const photo = uploadedMain || uploadedPhotos?.[0];
           const photoBefore = uploadedBefore || (uploadedPhotos && uploadedPhotos.length > 1 ? uploadedPhotos[0] : undefined);
@@ -1752,25 +1759,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (isLiveApiEnabled() && getTokens()) {
       void (async () => {
         try {
-          const [uploadedPhotos, photo, photoBefore, photoAfter] = await Promise.all([
-            uploadImageList(patch.photos, 'works', id),
-            patch.photo?.startsWith('data:')
-              ? apiClient.uploadDataUrlToPostgres(patch.photo, 'works', `${id}-main.jpg`)
-              : Promise.resolve(patch.photo),
-            patch.photoBefore?.startsWith('data:')
-              ? apiClient.uploadDataUrlToPostgres(patch.photoBefore, 'works', `${id}-before.jpg`)
-              : Promise.resolve(patch.photoBefore),
-            patch.photoAfter?.startsWith('data:')
-              ? apiClient.uploadDataUrlToPostgres(patch.photoAfter, 'works', `${id}-after.jpg`)
-              : Promise.resolve(patch.photoAfter),
+          const { list: uploadedPhotos, uploadedByDataUrl } = await uploadImageList(
+            patch.photos,
+            'works',
+            id
+          );
+          const [photo, photoBefore, photoAfter] = await Promise.all([
+            resolveSingleMedia(patch.photo, uploadedByDataUrl, 'works', `${id}-main.jpg`),
+            resolveSingleMedia(patch.photoBefore, uploadedByDataUrl, 'works', `${id}-before.jpg`),
+            resolveSingleMedia(patch.photoAfter, uploadedByDataUrl, 'works', `${id}-after.jpg`),
           ]);
           const resolvedMain = photo ?? uploadedPhotos?.[0];
-          const nextPatch = {
+          const nextPatch: Partial<AchievementItem> = {
             ...patch,
             ...(uploadedPhotos !== undefined ? { photos: uploadedPhotos } : {}),
-            ...(resolvedMain !== undefined ? { photo: resolvedMain } : {}),
-            ...(photoBefore !== undefined ? { photoBefore } : {}),
-            ...(photoAfter !== undefined ? { photoAfter } : {}),
+            ...(resolvedMain !== undefined || 'photo' in patch ? { photo: resolvedMain } : {}),
+            ...(photoBefore !== undefined || 'photoBefore' in patch ? { photoBefore } : {}),
+            ...(photoAfter !== undefined || 'photoAfter' in patch ? { photoAfter } : {}),
           };
           await apiClient.updateWork(id, nextPatch);
           setState((prev) => ({
@@ -1790,7 +1795,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
           const fresh = await apiClient.getMunicipalWorks().catch(() => null);
           if (fresh?.works) {
-            setState((prev) => ({ ...prev, achievements: sortByCreatedDesc(fresh.works) }));
+            setState((prev) => ({ ...prev, achievements: fresh.works }));
           }
         }
       })();
@@ -1826,7 +1831,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
           const fresh = await apiClient.getMunicipalWorks().catch(() => null);
           if (fresh?.works) {
-            setState((prev) => ({ ...prev, achievements: sortByCreatedDesc(fresh.works) }));
+            setState((prev) => ({ ...prev, achievements: fresh.works }));
           }
         });
       return;
@@ -1849,12 +1854,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (isLiveApiEnabled() && getTokens()) {
       void (async () => {
         try {
-          const [uploadedPhotos, uploadedMain] = await Promise.all([
-            uploadImageList(item.photos, 'news', newId),
-            item.photo?.startsWith('data:')
-              ? apiClient.uploadDataUrlToPostgres(item.photo, 'news', `${newId}.jpg`)
-              : Promise.resolve(item.photo),
-          ]);
+          const { list: uploadedPhotos, uploadedByDataUrl } = await uploadImageList(
+            item.photos,
+            'news',
+            newId
+          );
+          const uploadedMain = await resolveSingleMedia(
+            item.photo,
+            uploadedByDataUrl,
+            'news',
+            `${newId}.jpg`
+          );
           const photo = uploadedMain || uploadedPhotos?.[0];
           const payload = { ...item, photos: uploadedPhotos, photo };
           const res = await apiClient.addNews(payload);
@@ -1902,17 +1912,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (isLiveApiEnabled() && getTokens()) {
       void (async () => {
         try {
-          const [uploadedPhotos, photo] = await Promise.all([
-            uploadImageList(patch.photos, 'news', id),
-            patch.photo?.startsWith('data:')
-              ? apiClient.uploadDataUrlToPostgres(patch.photo, 'news', `${id}.jpg`)
-              : Promise.resolve(patch.photo),
-          ]);
+          const { list: uploadedPhotos, uploadedByDataUrl } = await uploadImageList(
+            patch.photos,
+            'news',
+            id
+          );
+          const photo = await resolveSingleMedia(patch.photo, uploadedByDataUrl, 'news', `${id}.jpg`);
           const resolvedPhoto = photo ?? uploadedPhotos?.[0];
-          const nextPatch = {
+          const nextPatch: Partial<NewsItem> = {
             ...patch,
             ...(uploadedPhotos !== undefined ? { photos: uploadedPhotos } : {}),
-            ...(resolvedPhoto !== undefined ? { photo: resolvedPhoto } : {}),
+            ...(resolvedPhoto !== undefined || 'photo' in patch ? { photo: resolvedPhoto } : {}),
           };
           await apiClient.updateNews(id, nextPatch);
           setState((prev) => ({

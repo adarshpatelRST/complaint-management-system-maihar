@@ -609,7 +609,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {achievements.slice(0, 3).map((ach) => {
-            const displayPhoto = ach.photoAfter || ach.photo || ach.photoBefore;
+            const displayPhoto = ach.photos?.[0] || ach.photoAfter || ach.photo || ach.photoBefore;
             return (
               <button
                 key={ach.id}

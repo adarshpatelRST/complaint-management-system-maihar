@@ -254,6 +254,13 @@ const optionalPhotoSchema = z
   })
   .optional()
   .nullable();
+const optionalPhotosArraySchema = z
+  .array(
+    z.string().trim().refine((val) => val === '' || /^(https?:\/\/|\/|data:image\/|pgmedia:\/\/)/i.test(val), {
+      message: 'Photo URL must start with http://, https://, /, or data:image/',
+    })
+  )
+  .optional();
 
 officerRoutes.post('/admin/works', requireEmployeeRoles('admin'), async (req, res) => {
   const schema = z.object({
@@ -273,9 +280,7 @@ officerRoutes.post('/admin/works', requireEmployeeRoles('admin'), async (req, re
     photoBefore: optionalPhotoSchema,
     photoAfter: optionalPhotoSchema,
     photo: optionalPhotoSchema,
-    photos: z.array(z.string().trim().refine((val) => val === '' || /^(https?:\/\/|\/|data:image\/)/i.test(val), {
-      message: 'Photo URL must start with http://, https://, /, or data:image/',
-    })).optional(),
+    photos: optionalPhotosArraySchema,
     statusBadgeHi: z.string().optional(),
     statusBadgeEn: z.string().optional(),
   });
@@ -323,6 +328,8 @@ officerRoutes.patch('/admin/works/:id', requireEmployeeRoles('admin'), async (re
   const b = req.body || {};
   const hasWardField = Object.prototype.hasOwnProperty.call(b, 'ward');
   const nextWard = hasWardField ? (b.ward ?? null) : null;
+  const hasPhotoBefore = Object.prototype.hasOwnProperty.call(b, 'photoBefore');
+  const hasPhotoAfter = Object.prototype.hasOwnProperty.call(b, 'photoAfter');
   const hasPhotos = Array.isArray(b.photos);
   const cleanPhotos = hasPhotos
     ? (b.photos as unknown[]).map((p) => (typeof p === 'string' ? p.trim() : '')).filter(Boolean)
@@ -341,21 +348,21 @@ officerRoutes.patch('/admin/works/:id', requireEmployeeRoles('admin'), async (re
            completion_date = COALESCE($8, completion_date),
            ward_id = CASE WHEN $9::BOOLEAN THEN $10::INTEGER ELSE ward_id END,
            budget = COALESCE($11, budget),
-           photo_before_url = COALESCE($12, photo_before_url),
-           photo_after_url = COALESCE($13, photo_after_url),
-           photo_url = CASE WHEN $14::BOOLEAN THEN $15 ELSE COALESCE($15, photo_url) END,
-           photos_json = CASE WHEN $14::BOOLEAN THEN $16::jsonb ELSE photos_json END,
-           status_badge_hi = COALESCE($17, status_badge_hi),
-           status_badge_en = COALESCE($18, status_badge_en),
+           photo_before_url = CASE WHEN $12::BOOLEAN THEN $13 ELSE photo_before_url END,
+           photo_after_url = CASE WHEN $14::BOOLEAN THEN $15 ELSE photo_after_url END,
+           photo_url = CASE WHEN $16::BOOLEAN THEN $17 ELSE COALESCE($17, photo_url) END,
+           photos_json = CASE WHEN $16::BOOLEAN THEN $18::jsonb ELSE photos_json END,
+           status_badge_hi = COALESCE($19, status_badge_hi),
+           status_badge_en = COALESCE($20, status_badge_en),
            updated_at = NOW()
-       WHERE id = $19`,
+       WHERE id = $21`,
       [
         b.titleHi || null, b.titleEn || null, b.category || null,
         b.categoryLabelHi || null, b.categoryLabelEn || null,
         b.descriptionHi || null, b.descriptionEn || null, b.completionDate || null,
         hasWardField, nextWard, b.budget || null,
-        b.photoBefore || null, b.photoAfter || null, hasPhotos, primaryPhoto,
-        JSON.stringify(cleanPhotos),
+        hasPhotoBefore, b.photoBefore || null, hasPhotoAfter, b.photoAfter || null,
+        hasPhotos, primaryPhoto, JSON.stringify(cleanPhotos),
         b.statusBadgeHi || null, b.statusBadgeEn || null,
         req.params.id,
       ]
@@ -414,9 +421,7 @@ officerRoutes.post('/admin/news', requireEmployeeRoles('admin'), async (req, res
     sourceDeptHi: z.string().optional(),
     sourceDeptEn: z.string().optional(),
     photo: optionalPhotoSchema,
-    photos: z.array(z.string().trim().refine((val) => val === '' || /^(https?:\/\/|\/|data:image\/)/i.test(val), {
-      message: 'Photo URL must start with http://, https://, /, or data:image/',
-    })).optional(),
+    photos: optionalPhotosArraySchema,
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
@@ -480,9 +485,7 @@ officerRoutes.patch('/admin/news/:id', requireEmployeeRoles('admin'), async (req
     sourceDeptHi: z.string().optional(),
     sourceDeptEn: z.string().optional(),
     photo: optionalPhotoSchema,
-    photos: z.array(z.string().trim().refine((val) => val === '' || /^(https?:\/\/|\/|data:image\/)/i.test(val), {
-      message: 'Photo URL must start with http://, https://, /, or data:image/',
-    })).optional(),
+    photos: optionalPhotosArraySchema,
   });
   const parsed = schema.safeParse(req.body || {});
   if (!parsed.success) {

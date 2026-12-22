@@ -42,7 +42,7 @@ BEGIN
   END IF;
 END $$;
 
--- Ensure news_articles allows 'alert' category even on already-initialized databases.
+-- Ensure news_articles allows 'alert' category and works/news have photos_json column on existing DBs.
 DO $$
 BEGIN
   IF to_regclass('public.news_articles') IS NOT NULL THEN
@@ -50,6 +50,10 @@ BEGIN
     ALTER TABLE news_articles
       ADD CONSTRAINT news_articles_category_check
       CHECK (category IN ('announcement', 'sanitation', 'water', 'temple', 'civic', 'alert'));
+    ALTER TABLE news_articles ADD COLUMN IF NOT EXISTS photos_json JSONB NOT NULL DEFAULT '[]'::jsonb;
+  END IF;
+  IF to_regclass('public.municipal_works') IS NOT NULL THEN
+    ALTER TABLE municipal_works ADD COLUMN IF NOT EXISTS photos_json JSONB NOT NULL DEFAULT '[]'::jsonb;
   END IF;
 END $$;
 
@@ -275,8 +279,10 @@ BEGIN
     'photoBefore', photo_before_url,
     'photoAfter', photo_after_url,
     'photo', photo_url,
+    'photos', COALESCE(photos_json, '[]'::jsonb),
     'statusBadgeHi', status_badge_hi,
-    'statusBadgeEn', status_badge_en
+    'statusBadgeEn', status_badge_en,
+    'createdAt', created_at
   ) ORDER BY sort_order ASC, created_at DESC), '[]'::jsonb) INTO v_works
   FROM municipal_works;
 
@@ -311,7 +317,10 @@ BEGIN
     'contentEn', content_en,
     'sourceDeptHi', source_dept_hi,
     'sourceDeptEn', source_dept_en,
-    'photo', photo_url
+    'photo', photo_url,
+    'photos', COALESCE(photos_json, '[]'::jsonb),
+    'createdAt', created_at,
+    'updatedAt', updated_at
   ) ORDER BY is_breaking DESC, published_date DESC, created_at DESC), '[]'::jsonb) INTO v_news
   FROM news_articles;
 
@@ -1413,14 +1422,21 @@ AS $$
 DECLARE
   v_sess app_sessions%ROWTYPE;
   v_id TEXT;
+  v_photos JSONB;
+  v_primary_photo TEXT;
 BEGIN
   v_sess := public._app_require_employee(p_token, ARRAY['admin']);
   v_id := 'ACH-' || (extract(epoch FROM NOW()) * 1000)::bigint::text;
+  v_photos := COALESCE(p_work->'photos', '[]'::jsonb);
+  IF jsonb_typeof(v_photos) <> 'array' THEN
+    v_photos := '[]'::jsonb;
+  END IF;
+  v_primary_photo := COALESCE(NULLIF(trim(p_work->>'photo'), ''), NULLIF(trim(v_photos->>0), ''));
   INSERT INTO municipal_works (
     id, title_hi, title_en, category, category_label_hi, category_label_en,
     description_hi, description_en, completion_date, ward_id, ward_name_hi, ward_name_en,
     budget, key_metric_value, key_metric_label_hi, key_metric_label_en,
-    photo_before_url, photo_after_url, photo_url, status_badge_hi, status_badge_en
+    photo_before_url, photo_after_url, photo_url, photos_json, status_badge_hi, status_badge_en
   ) VALUES (
     v_id, p_work->>'titleHi', p_work->>'titleEn', p_work->>'category',
     COALESCE(p_work->>'categoryLabelHi', ''), COALESCE(p_work->>'categoryLabelEn', ''),
@@ -1428,7 +1444,10 @@ BEGIN
     COALESCE(p_work->>'completionDate', ''), NULLIF(p_work->>'ward', '')::INTEGER,
     p_work->>'wardNameHi', p_work->>'wardNameEn', p_work->>'budget',
     p_work->'keyMetric'->>'value', p_work->'keyMetric'->>'labelHi', p_work->'keyMetric'->>'labelEn',
-    p_work->>'photoBefore', p_work->>'photoAfter', p_work->>'photo',
+    NULLIF(trim(COALESCE(p_work->>'photoBefore', '')), ''),
+    NULLIF(trim(COALESCE(p_work->>'photoAfter', '')), ''),
+    v_primary_photo,
+    v_photos,
     COALESCE(p_work->>'statusBadgeHi', 'कार्य पूर्ण'), COALESCE(p_work->>'statusBadgeEn', 'Completed')
   );
   RETURN jsonb_build_object('id', v_id);
@@ -1443,8 +1462,17 @@ SET search_path = public
 AS $$
 DECLARE
   v_sess app_sessions%ROWTYPE;
+  v_has_photos BOOLEAN;
+  v_photos JSONB;
+  v_primary_photo TEXT;
 BEGIN
   v_sess := public._app_require_employee(p_token, ARRAY['admin']);
+  v_has_photos := (p_patch ? 'photos') AND jsonb_typeof(p_patch->'photos') = 'array';
+  v_photos := CASE WHEN v_has_photos THEN p_patch->'photos' ELSE '[]'::jsonb END;
+  v_primary_photo := COALESCE(
+    NULLIF(trim(COALESCE(p_patch->>'photo', '')), ''),
+    CASE WHEN v_has_photos THEN NULLIF(trim(COALESCE(v_photos->>0, '')), '') ELSE NULL END
+  );
   UPDATE municipal_works
   SET title_hi = COALESCE(p_patch->>'titleHi', title_hi),
       title_en = COALESCE(p_patch->>'titleEn', title_en),
@@ -1459,9 +1487,22 @@ BEGIN
         ELSE ward_id
       END,
       budget = COALESCE(p_patch->>'budget', budget),
-      photo_before_url = COALESCE(p_patch->>'photoBefore', photo_before_url),
-      photo_after_url = COALESCE(p_patch->>'photoAfter', photo_after_url),
-      photo_url = COALESCE(p_patch->>'photo', photo_url),
+      photo_before_url = CASE
+        WHEN p_patch ? 'photoBefore' THEN NULLIF(trim(COALESCE(p_patch->>'photoBefore', '')), '')
+        ELSE photo_before_url
+      END,
+      photo_after_url = CASE
+        WHEN p_patch ? 'photoAfter' THEN NULLIF(trim(COALESCE(p_patch->>'photoAfter', '')), '')
+        ELSE photo_after_url
+      END,
+      photo_url = CASE
+        WHEN v_has_photos OR (p_patch ? 'photo') THEN v_primary_photo
+        ELSE photo_url
+      END,
+      photos_json = CASE
+        WHEN v_has_photos THEN v_photos
+        ELSE photos_json
+      END,
       status_badge_hi = COALESCE(p_patch->>'statusBadgeHi', status_badge_hi),
       status_badge_en = COALESCE(p_patch->>'statusBadgeEn', status_badge_en),
       updated_at = NOW()
@@ -1494,13 +1535,20 @@ AS $$
 DECLARE
   v_sess app_sessions%ROWTYPE;
   v_id TEXT;
+  v_photos JSONB;
+  v_primary_photo TEXT;
 BEGIN
   v_sess := public._app_require_employee(p_token, ARRAY['admin']);
   v_id := 'NEWS-' || (extract(epoch FROM NOW()) * 1000)::bigint::text;
+  v_photos := COALESCE(p_news->'photos', '[]'::jsonb);
+  IF jsonb_typeof(v_photos) <> 'array' THEN
+    v_photos := '[]'::jsonb;
+  END IF;
+  v_primary_photo := COALESCE(NULLIF(trim(COALESCE(p_news->>'photo', '')), ''), NULLIF(trim(COALESCE(v_photos->>0, '')), ''));
   INSERT INTO news_articles (
     id, title_hi, title_en, category, category_label_hi, category_label_en,
     published_date, time_hi, time_en, is_today, is_breaking,
-    summary_hi, summary_en, content_hi, content_en, source_dept_hi, source_dept_en, photo_url
+    summary_hi, summary_en, content_hi, content_en, source_dept_hi, source_dept_en, photo_url, photos_json
   ) VALUES (
     v_id, p_news->>'titleHi', p_news->>'titleEn', p_news->>'category',
     COALESCE(p_news->>'categoryLabelHi', ''), COALESCE(p_news->>'categoryLabelEn', ''),
@@ -1510,7 +1558,7 @@ BEGIN
     COALESCE(p_news->>'summaryHi', ''), COALESCE(p_news->>'summaryEn', ''),
     COALESCE(p_news->>'contentHi', ''), COALESCE(p_news->>'contentEn', ''),
     COALESCE(p_news->>'sourceDeptHi', ''), COALESCE(p_news->>'sourceDeptEn', ''),
-    p_news->>'photo'
+    v_primary_photo, v_photos
   );
   RETURN jsonb_build_object('id', v_id);
 END;
@@ -1524,14 +1572,26 @@ SET search_path = public
 AS $$
 DECLARE
   v_sess app_sessions%ROWTYPE;
+  v_has_photos BOOLEAN;
+  v_photos JSONB;
+  v_primary_photo TEXT;
 BEGIN
   v_sess := public._app_require_employee(p_token, ARRAY['admin']);
+  v_has_photos := (p_patch ? 'photos') AND jsonb_typeof(p_patch->'photos') = 'array';
+  v_photos := CASE WHEN v_has_photos THEN p_patch->'photos' ELSE '[]'::jsonb END;
+  v_primary_photo := COALESCE(
+    NULLIF(trim(COALESCE(p_patch->>'photo', '')), ''),
+    CASE WHEN v_has_photos THEN NULLIF(trim(COALESCE(v_photos->>0, '')), '') ELSE NULL END
+  );
   UPDATE news_articles
   SET title_hi = COALESCE(p_patch->>'titleHi', title_hi),
       title_en = COALESCE(p_patch->>'titleEn', title_en),
       category = COALESCE(p_patch->>'category', category),
       category_label_hi = COALESCE(p_patch->>'categoryLabelHi', category_label_hi),
       category_label_en = COALESCE(p_patch->>'categoryLabelEn', category_label_en),
+      published_date = COALESCE(NULLIF(p_patch->>'date', '')::DATE, published_date),
+      time_hi = COALESCE(NULLIF(trim(COALESCE(p_patch->>'timeHi', '')), ''), time_hi),
+      time_en = COALESCE(NULLIF(trim(COALESCE(p_patch->>'timeEn', '')), ''), time_en),
       is_today = COALESCE((p_patch->>'isToday')::BOOLEAN, is_today),
       is_breaking = COALESCE((p_patch->>'isBreaking')::BOOLEAN, is_breaking),
       summary_hi = COALESCE(p_patch->>'summaryHi', summary_hi),
@@ -1540,7 +1600,14 @@ BEGIN
       content_en = COALESCE(p_patch->>'contentEn', content_en),
       source_dept_hi = COALESCE(p_patch->>'sourceDeptHi', source_dept_hi),
       source_dept_en = COALESCE(p_patch->>'sourceDeptEn', source_dept_en),
-      photo_url = COALESCE(p_patch->>'photo', photo_url),
+      photo_url = CASE
+        WHEN v_has_photos OR (p_patch ? 'photo') THEN v_primary_photo
+        ELSE photo_url
+      END,
+      photos_json = CASE
+        WHEN v_has_photos THEN v_photos
+        ELSE photos_json
+      END,
       updated_at = NOW()
   WHERE id = p_id;
   RETURN jsonb_build_object('ok', TRUE);
