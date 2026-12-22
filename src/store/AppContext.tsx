@@ -467,11 +467,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
     });
 
-    if (getTokens()) {
-      if (state.appMode === 'officer' || state.loggedInEmployeeId) {
+    const tokens = getTokens();
+    if (tokens) {
+      const isEmployeeSession =
+        tokens.userType === 'employee' ||
+        (!tokens.userType && Boolean(state.loggedInEmployeeId));
+      const isCitizenSession =
+        tokens.userType === 'citizen' ||
+        (!tokens.userType && state.citizen.isAuthenticated);
+
+      if (isEmployeeSession) {
         void syncLiveOfficerData();
-      } else {
+      } else if (isCitizenSession) {
         void syncLiveCitizenData();
+      } else if (state.appMode === 'officer') {
+        void syncLiveOfficerData();
       }
     }
     return () => {
@@ -793,6 +803,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     setState((prev) => ({
       ...prev,
+      appMode: 'officer',
       loggedInEmployeeId: matched.id,
       officerRole: matched.role,
       activeStaffId: matched.role === 'field_staff' ? matched.id : prev.activeStaffId,
@@ -813,6 +824,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : [...prev.employees, emp];
       return {
         ...prev,
+        appMode: 'officer',
         employees: nextEmployees,
         loggedInEmployeeId: emp.id,
         officerRole: emp.role,
@@ -834,6 +846,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setToast(null);
     setState((prev) => ({
       ...prev,
+      appMode: 'officer',
       loggedInEmployeeId: null,
       officerRole: null,
       citizen: {

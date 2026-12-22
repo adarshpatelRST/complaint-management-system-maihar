@@ -926,18 +926,20 @@ export const AdminPortalView: React.FC = () => {
                       <select
                         aria-label={t.editRoleLabel}
                         value={emp.role}
-                        disabled={isSelf}
-                        onChange={(e) => {
-                          const nextRole = e.target.value as OfficerRole;
-                          const nextDept: ComplaintCategoryId | 'all' =
-                            nextRole === 'dept_officer' || nextRole === 'field_staff'
-                              ? emp.department === 'all'
-                                ? 'sanitation'
-                                : emp.department
-                              : 'all';
-                          updateEmployee(emp.id, { role: nextRole, department: nextDept });
-                        }}
-                        className="min-h-[40px] px-2 rounded-[8px] border border-[var(--mnp-border-strong)] bg-[var(--mnp-surface)] text-xs font-semibold text-[var(--mnp-text)] disabled:opacity-60"
+                        disabled
+                        aria-readonly="true"
+                        onChange={(e) => e.preventDefault()}
+                        // onChange={(e) => {
+                        //   const nextRole = e.target.value as OfficerRole;
+                        //   const nextDept: ComplaintCategoryId | 'all' =
+                        //     nextRole === 'dept_officer' || nextRole === 'field_staff'
+                        //       ? emp.department === 'all'
+                        //         ? 'sanitation'
+                        //         : emp.department
+                        //       : 'all';
+                        //   updateEmployee(emp.id, { role: nextRole, department: nextDept });
+                        // }}
+                        className="min-h-[40px] px-2 rounded-[8px] border border-[var(--mnp-border-strong)] bg-[var(--mnp-surface)] text-xs font-semibold text-[var(--mnp-text)] disabled:opacity-75 disabled:cursor-not-allowed"
                       >
                         <option value="field_staff">{roleLabels.field_staff}</option>
                         <option value="dept_officer">{roleLabels.dept_officer}</option>
@@ -949,13 +951,10 @@ export const AdminPortalView: React.FC = () => {
                       <select
                         aria-label={t.departmentLabel}
                         value={emp.department}
-                        disabled={isSelf || !needsSpecificDept}
-                        onChange={(e) =>
-                          updateEmployee(emp.id, {
-                            department: e.target.value as ComplaintCategoryId | 'all',
-                          })
-                        }
-                        className="min-h-[40px] px-2 rounded-[8px] border border-[var(--mnp-border-strong)] bg-[var(--mnp-surface)] text-xs font-semibold text-[var(--mnp-text)] disabled:opacity-60"
+                        disabled
+                        aria-readonly="true"
+                        onChange={(e) => e.preventDefault()}
+                        className="min-h-[40px] px-2 rounded-[8px] border border-[var(--mnp-border-strong)] bg-[var(--mnp-surface)] text-xs font-semibold text-[var(--mnp-text)] disabled:opacity-75 disabled:cursor-not-allowed"
                       >
                         {!needsSpecificDept && (
                           <option value="all">

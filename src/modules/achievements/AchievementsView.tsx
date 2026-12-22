@@ -511,7 +511,7 @@ export const AchievementsView: React.FC = () => {
           onClick={() => setPreviewImage(null)}
         >
           <div
-            className="max-w-md w-full bg-[var(--mnp-card-bg)] rounded-2xl overflow-hidden shadow-2xl border border-white/20"
+            className="max-w-md w-full bg-white rounded-2xl overflow-hidden shadow-2xl border border-white/20"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="p-3 border-b border-[var(--mnp-border)] flex items-center justify-between">

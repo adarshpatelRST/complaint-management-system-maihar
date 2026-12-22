@@ -17,6 +17,7 @@ const TOKEN_STORAGE_KEY = 'maihar_auth_tokens_v1';
 export interface AuthTokens {
   accessToken: string;
   refreshToken: string;
+  userType?: 'citizen' | 'employee';
 }
 
 export function getTokens(): AuthTokens | null {
@@ -213,7 +214,11 @@ async function apiRequest<T>(
     });
     if (refreshRes.ok) {
       const refreshed = (await refreshRes.json()) as { accessToken: string };
-      setTokens({ accessToken: refreshed.accessToken, refreshToken: tokens.refreshToken });
+      setTokens({
+        accessToken: refreshed.accessToken,
+        refreshToken: tokens.refreshToken,
+        userType: tokens.userType,
+      });
       return apiRequest<T>(path, options, false);
     } else {
       setTokens(null);
@@ -272,7 +277,11 @@ export const apiClient = {
         method: 'POST',
         body: JSON.stringify(payload),
       });
-    setTokens({ accessToken: data.accessToken, refreshToken: data.refreshToken });
+    setTokens({
+      accessToken: data.accessToken,
+      refreshToken: data.refreshToken,
+      userType: 'citizen',
+    });
     return data.citizen;
   },
 
@@ -294,7 +303,11 @@ export const apiClient = {
         method: 'POST',
         body: JSON.stringify({ mobile, pin }),
       });
-    setTokens({ accessToken: data.accessToken, refreshToken: data.refreshToken });
+    setTokens({
+      accessToken: data.accessToken,
+      refreshToken: data.refreshToken,
+      userType: 'citizen',
+    });
     return data.citizen;
   },
 
@@ -352,7 +365,11 @@ export const apiClient = {
         method: 'POST',
         body: JSON.stringify({ identifier, password }),
       });
-    setTokens({ accessToken: data.accessToken, refreshToken: data.refreshToken });
+    setTokens({
+      accessToken: data.accessToken,
+      refreshToken: data.refreshToken,
+      userType: 'employee',
+    });
     return data.employee;
   },
 
