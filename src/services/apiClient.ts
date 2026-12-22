@@ -65,13 +65,20 @@ async function hydratePgMedia<T extends Record<string, unknown>>(
   if (!isAmplifyBackendMode() || !items.length) return items;
 
   const missingIds = new Set<string>();
+  const collectRef = (val: unknown) => {
+    if (typeof val === 'string' && val.startsWith(PG_MEDIA_PREFIX)) {
+      if (!pgMediaCache.has(val)) {
+        missingIds.add(val.slice(PG_MEDIA_PREFIX.length));
+      }
+    }
+  };
   for (const item of items) {
     for (const f of fields) {
       const val = item[f];
-      if (typeof val === 'string' && val.startsWith(PG_MEDIA_PREFIX)) {
-        if (!pgMediaCache.has(val)) {
-          missingIds.add(val.slice(PG_MEDIA_PREFIX.length));
-        }
+      if (Array.isArray(val)) {
+        val.forEach(collectRef);
+      } else {
+        collectRef(val);
       }
     }
   }
@@ -99,7 +106,23 @@ async function hydratePgMedia<T extends Record<string, unknown>>(
     const copy: Record<string, unknown> = { ...item };
     for (const f of fields) {
       const val = copy[f];
-      if (typeof val === 'string' && val.startsWith(PG_MEDIA_PREFIX)) {
+      if (Array.isArray(val)) {
+        let arrChanged = false;
+        const nextArr = val.map((entry) => {
+          if (typeof entry === 'string' && entry.startsWith(PG_MEDIA_PREFIX)) {
+            const resolved = pgMediaCache.get(entry);
+            if (resolved) {
+              arrChanged = true;
+              return resolved;
+            }
+          }
+          return entry;
+        });
+        if (arrChanged) {
+          copy[f] = nextArr;
+          changed = true;
+        }
+      } else if (typeof val === 'string' && val.startsWith(PG_MEDIA_PREFIX)) {
         const resolved = pgMediaCache.get(val);
         if (resolved) {
           copy[f] = resolved;
@@ -388,7 +411,7 @@ export const apiClient = {
       : await apiRequest<{ works: AchievementItem[] }>('/public/works');
     const works = await hydratePgMedia(
       res.works as unknown as Record<string, unknown>[],
-      ['photo', 'photoBefore', 'photoAfter']
+      ['photo', 'photoBefore', 'photoAfter', 'photos']
     );
     return { works: works as unknown as AchievementItem[] };
   },
@@ -399,7 +422,7 @@ export const apiClient = {
       : await apiRequest<{ news: NewsItem[] }>('/public/news');
     const news = await hydratePgMedia(
       res.news as unknown as Record<string, unknown>[],
-      ['photo']
+      ['photo', 'photos']
     );
     return { news: news as unknown as NewsItem[] };
   },
@@ -694,6 +717,7 @@ export const apiClient = {
           photo: normalizePgMediaRef(item.photo),
           photoBefore: normalizePgMediaRef(item.photoBefore),
           photoAfter: normalizePgMediaRef(item.photoAfter),
+          photos: item.photos?.map((p) => normalizePgMediaRef(p) || p),
         },
       });
     }
@@ -721,6 +745,9 @@ export const apiClient = {
           ...(patch.photoAfter !== undefined
             ? { photoAfter: normalizePgMediaRef(patch.photoAfter) }
             : {}),
+          ...(patch.photos !== undefined
+            ? { photos: patch.photos.map((p) => normalizePgMediaRef(p) || p) }
+            : {}),
         },
       });
     }
@@ -747,6 +774,7 @@ export const apiClient = {
         p_news: {
           ...item,
           photo: normalizePgMediaRef(item.photo),
+          photos: item.photos?.map((p) => normalizePgMediaRef(p) || p),
         },
       });
     }
@@ -764,6 +792,9 @@ export const apiClient = {
         p_patch: {
           ...patch,
           ...(patch.photo !== undefined ? { photo: normalizePgMediaRef(patch.photo) } : {}),
+          ...(patch.photos !== undefined
+            ? { photos: patch.photos.map((p) => normalizePgMediaRef(p) || p) }
+            : {}),
         },
       });
     }

@@ -172,7 +172,7 @@ function handleAdminDbError(err: unknown, res: Response, fallbackMsg = 'Database
 
 officerRoutes.get('/admin/employees', requireEmployeeRoles('admin', 'cmo', 'mayor', 'dept_officer'), async (_req, res) => {
   const rows = await query(
-    `SELECT id, emp_code AS "empCode", name_hi AS "nameHi", name_en AS "nameEn", mobile, role, department_id AS department, active FROM employees ORDER BY created_at ASC`
+    `SELECT id, emp_code AS "empCode", name_hi AS "nameHi", name_en AS "nameEn", mobile, role, department_id AS department, active, created_at AS "createdAt" FROM employees ORDER BY created_at DESC`
   );
   res.json({ employees: rows.rows });
 });
@@ -199,7 +199,7 @@ officerRoutes.post('/admin/employees', requireEmployeeRoles('admin'), async (req
     const inserted = await query(
       `INSERT INTO employees (emp_code, name_hi, name_en, mobile, role, department_id, password_hash)
        VALUES ($1, $2, $3, $4, $5, $6, $7)
-       RETURNING id, emp_code AS "empCode", name_hi AS "nameHi", name_en AS "nameEn", mobile, role, department_id AS department, active`,
+       RETURNING id, emp_code AS "empCode", name_hi AS "nameHi", name_en AS "nameEn", mobile, role, department_id AS department, active, created_at AS "createdAt"`,
       [d.empCode.trim().toUpperCase(), d.nameHi.trim(), d.nameEn.trim(), d.mobile, d.role, d.department, hash]
     );
     res.status(201).json({ employee: inserted.rows[0] });
@@ -273,6 +273,9 @@ officerRoutes.post('/admin/works', requireEmployeeRoles('admin'), async (req, re
     photoBefore: optionalPhotoSchema,
     photoAfter: optionalPhotoSchema,
     photo: optionalPhotoSchema,
+    photos: z.array(z.string().trim().refine((val) => val === '' || /^(https?:\/\/|\/|data:image\/)/i.test(val), {
+      message: 'Photo URL must start with http://, https://, /, or data:image/',
+    })).optional(),
     statusBadgeHi: z.string().optional(),
     statusBadgeEn: z.string().optional(),
   });
@@ -283,6 +286,13 @@ officerRoutes.post('/admin/works', requireEmployeeRoles('admin'), async (req, re
   }
 
   const b = parsed.data;
+  const photosList = Array.from(
+    new Set(
+      [...(b.photos || []), b.photo, b.photoAfter, b.photoBefore]
+        .map((p) => (typeof p === 'string' ? p.trim() : ''))
+        .filter(Boolean)
+    )
+  );
   const id = `ACH-${Date.now()}`;
   try {
     const inserted = await query(
@@ -290,15 +300,16 @@ officerRoutes.post('/admin/works', requireEmployeeRoles('admin'), async (req, re
         id, title_hi, title_en, category, category_label_hi, category_label_en,
         description_hi, description_en, completion_date, ward_id, ward_name_hi, ward_name_en,
         budget, key_metric_value, key_metric_label_hi, key_metric_label_en,
-        photo_before_url, photo_after_url, photo_url, status_badge_hi, status_badge_en
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
+        photo_before_url, photo_after_url, photo_url, photos_json, status_badge_hi, status_badge_en
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::jsonb,$21,$22)
       RETURNING id`,
       [
         id, b.titleHi, b.titleEn, b.category, b.categoryLabelHi, b.categoryLabelEn,
         b.descriptionHi?.trim() || '', b.descriptionEn?.trim() || '', b.completionDate || '', b.ward ?? null,
         b.wardNameHi || null, b.wardNameEn || null, b.budget || null,
         b.keyMetric?.value || null, b.keyMetric?.labelHi || null, b.keyMetric?.labelEn || null,
-        b.photoBefore || null, b.photoAfter || null, b.photo || null,
+        b.photoBefore || null, b.photoAfter || null, b.photo || photosList[0] || null,
+        JSON.stringify(photosList),
         b.statusBadgeHi || 'कार्य पूर्ण', b.statusBadgeEn || 'Completed',
       ]
     );
@@ -312,6 +323,11 @@ officerRoutes.patch('/admin/works/:id', requireEmployeeRoles('admin'), async (re
   const b = req.body || {};
   const hasWardField = Object.prototype.hasOwnProperty.call(b, 'ward');
   const nextWard = hasWardField ? (b.ward ?? null) : null;
+  const hasPhotos = Array.isArray(b.photos);
+  const cleanPhotos = hasPhotos
+    ? (b.photos as unknown[]).map((p) => (typeof p === 'string' ? p.trim() : '')).filter(Boolean)
+    : [];
+  const primaryPhoto = b.photo || (hasPhotos ? cleanPhotos[0] || null : null);
   try {
     await query(
       `UPDATE municipal_works
@@ -327,17 +343,19 @@ officerRoutes.patch('/admin/works/:id', requireEmployeeRoles('admin'), async (re
            budget = COALESCE($11, budget),
            photo_before_url = COALESCE($12, photo_before_url),
            photo_after_url = COALESCE($13, photo_after_url),
-           photo_url = COALESCE($14, photo_url),
-           status_badge_hi = COALESCE($15, status_badge_hi),
-           status_badge_en = COALESCE($16, status_badge_en),
+           photo_url = CASE WHEN $14::BOOLEAN THEN $15 ELSE COALESCE($15, photo_url) END,
+           photos_json = CASE WHEN $14::BOOLEAN THEN $16::jsonb ELSE photos_json END,
+           status_badge_hi = COALESCE($17, status_badge_hi),
+           status_badge_en = COALESCE($18, status_badge_en),
            updated_at = NOW()
-       WHERE id = $17`,
+       WHERE id = $19`,
       [
         b.titleHi || null, b.titleEn || null, b.category || null,
         b.categoryLabelHi || null, b.categoryLabelEn || null,
         b.descriptionHi || null, b.descriptionEn || null, b.completionDate || null,
         hasWardField, nextWard, b.budget || null,
-        b.photoBefore || null, b.photoAfter || null, b.photo || null,
+        b.photoBefore || null, b.photoAfter || null, hasPhotos, primaryPhoto,
+        JSON.stringify(cleanPhotos),
         b.statusBadgeHi || null, b.statusBadgeEn || null,
         req.params.id,
       ]
@@ -360,6 +378,23 @@ officerRoutes.delete('/admin/works/:id', requireEmployeeRoles('admin'), async (r
 // Admin: Manage City News ("नगर समाचार अपडेट")
 const newsCategorySchema = z.enum(['announcement', 'sanitation', 'water', 'temple', 'civic', 'alert']);
 
+function formatIstTimeLabels(date: Date = new Date()): { timeHi: string; timeEn: string } {
+  const parts = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  }).formatToParts(date);
+  const hour = (parts.find((p) => p.type === 'hour')?.value || '12').padStart(2, '0');
+  const minute = (parts.find((p) => p.type === 'minute')?.value || '00').padStart(2, '0');
+  const dayPeriod = (parts.find((p) => p.type === 'dayPeriod')?.value || 'AM').toUpperCase();
+  const isPm = dayPeriod.startsWith('P');
+  return {
+    timeHi: `${hour}:${minute} ${isPm ? 'अपराह्न' : 'पूर्वाह्न'}`,
+    timeEn: `${hour}:${minute} ${isPm ? 'PM' : 'AM'}`,
+  };
+}
+
 officerRoutes.post('/admin/news', requireEmployeeRoles('admin'), async (req, res) => {
   const schema = z.object({
     titleHi: z.string().trim().min(2, 'Hindi title must be at least 2 characters'),
@@ -379,6 +414,9 @@ officerRoutes.post('/admin/news', requireEmployeeRoles('admin'), async (req, res
     sourceDeptHi: z.string().optional(),
     sourceDeptEn: z.string().optional(),
     photo: optionalPhotoSchema,
+    photos: z.array(z.string().trim().refine((val) => val === '' || /^(https?:\/\/|\/|data:image\/)/i.test(val), {
+      message: 'Photo URL must start with http://, https://, /, or data:image/',
+    })).optional(),
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
@@ -387,21 +425,34 @@ officerRoutes.post('/admin/news', requireEmployeeRoles('admin'), async (req, res
   }
 
   const b = parsed.data;
+  const photosList = Array.from(
+    new Set(
+      [...(b.photos || []), b.photo]
+        .map((p) => (typeof p === 'string' ? p.trim() : ''))
+        .filter(Boolean)
+    )
+  );
+  const now = new Date();
+  const defaultTime = formatIstTimeLabels(now);
   const id = `NEWS-${Date.now()}`;
   try {
     const inserted = await query(
       `INSERT INTO news_articles (
         id, title_hi, title_en, category, category_label_hi, category_label_en,
         published_date, time_hi, time_en, is_today, is_breaking,
-        summary_hi, summary_en, content_hi, content_en, source_dept_hi, source_dept_en, photo_url
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+        summary_hi, summary_en, content_hi, content_en, source_dept_hi, source_dept_en, photo_url, photos_json
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb)
       RETURNING id`,
       [
         id, b.titleHi, b.titleEn, b.category, b.categoryLabelHi, b.categoryLabelEn,
-        b.date || new Date().toISOString().slice(0, 10), b.timeHi || 'आज', b.timeEn || 'Today',
+        b.date || now.toISOString().slice(0, 10),
+        b.timeHi?.trim() || defaultTime.timeHi,
+        b.timeEn?.trim() || defaultTime.timeEn,
         Boolean(b.isToday), Boolean(b.isBreaking), b.summaryHi, b.summaryEn,
         b.contentHi?.trim() || b.summaryHi, b.contentEn?.trim() || b.summaryEn,
-        b.sourceDeptHi?.trim() || '', b.sourceDeptEn?.trim() || '', b.photo || null,
+        b.sourceDeptHi?.trim() || '', b.sourceDeptEn?.trim() || '',
+        b.photo || photosList[0] || null,
+        JSON.stringify(photosList),
       ]
     );
     res.status(201).json({ id: inserted.rows[0].id });
@@ -417,6 +468,9 @@ officerRoutes.patch('/admin/news/:id', requireEmployeeRoles('admin'), async (req
     category: newsCategorySchema.optional(),
     categoryLabelHi: z.string().trim().min(1).optional(),
     categoryLabelEn: z.string().trim().min(1).optional(),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Publish date must be in YYYY-MM-DD format').optional(),
+    timeHi: z.string().optional(),
+    timeEn: z.string().optional(),
     isToday: z.boolean().optional(),
     isBreaking: z.boolean().optional(),
     summaryHi: z.string().trim().min(2).optional(),
@@ -426,6 +480,9 @@ officerRoutes.patch('/admin/news/:id', requireEmployeeRoles('admin'), async (req
     sourceDeptHi: z.string().optional(),
     sourceDeptEn: z.string().optional(),
     photo: optionalPhotoSchema,
+    photos: z.array(z.string().trim().refine((val) => val === '' || /^(https?:\/\/|\/|data:image\/)/i.test(val), {
+      message: 'Photo URL must start with http://, https://, /, or data:image/',
+    })).optional(),
   });
   const parsed = schema.safeParse(req.body || {});
   if (!parsed.success) {
@@ -434,6 +491,12 @@ officerRoutes.patch('/admin/news/:id', requireEmployeeRoles('admin'), async (req
   }
 
   const b = parsed.data;
+  const fallbackTime = formatIstTimeLabels(new Date());
+  const hasPhotos = Array.isArray(b.photos);
+  const cleanPhotos = hasPhotos
+    ? Array.from(new Set(b.photos!.map((p) => p.trim()).filter(Boolean)))
+    : [];
+  const primaryPhoto = b.photo || (hasPhotos ? cleanPhotos[0] || null : null);
   try {
     await query(
       `UPDATE news_articles
@@ -450,9 +513,13 @@ officerRoutes.patch('/admin/news/:id', requireEmployeeRoles('admin'), async (req
            content_en = COALESCE($11, content_en),
            source_dept_hi = COALESCE($12, source_dept_hi),
            source_dept_en = COALESCE($13, source_dept_en),
-           photo_url = COALESCE($14, photo_url),
+           photo_url = CASE WHEN $14::boolean THEN $15 ELSE COALESCE($15, photo_url) END,
+           photos_json = CASE WHEN $14::boolean THEN $16::jsonb ELSE photos_json END,
+           published_date = COALESCE($17::date, published_date),
+           time_hi = $18,
+           time_en = $19,
            updated_at = NOW()
-       WHERE id = $15`,
+       WHERE id = $20`,
       [
         b.titleHi || null, b.titleEn || null, b.category || null,
         b.categoryLabelHi || null, b.categoryLabelEn || null,
@@ -461,7 +528,11 @@ officerRoutes.patch('/admin/news/:id', requireEmployeeRoles('admin'), async (req
         b.summaryHi || null, b.summaryEn || null,
         b.contentHi || null, b.contentEn || null,
         b.sourceDeptHi || null, b.sourceDeptEn || null,
-        b.photo || null, req.params.id,
+        hasPhotos, primaryPhoto, JSON.stringify(cleanPhotos),
+        b.date || null,
+        b.timeHi?.trim() || fallbackTime.timeHi,
+        b.timeEn?.trim() || fallbackTime.timeEn,
+        req.params.id,
       ]
     );
     res.json({ ok: true });

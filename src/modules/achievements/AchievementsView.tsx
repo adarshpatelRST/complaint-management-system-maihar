@@ -69,6 +69,7 @@ export const AchievementsView: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState<CategoryFilter>('all');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [activePhotoTab, setActivePhotoTab] = useState<Record<string, 'before' | 'after'>>({});
+  const [activePhotoIndex, setActivePhotoIndex] = useState<Record<string, number>>({});
   const [previewImage, setPreviewImage] = useState<{ url: string; title: string } | null>(null);
 
   const isHi = language === 'hi';
@@ -177,15 +178,60 @@ export const AchievementsView: React.FC = () => {
         {filteredAchievements.map((item) => {
           const isExpanded = expandedId === item.id;
           const currentTab = activePhotoTab[item.id] || 'after';
-          const hasBeforeAfter = Boolean(item.photoBefore && item.photoAfter);
+          const galleryPhotos = item.photos && item.photos.length > 0 ? item.photos : [];
+          const hasGallery = galleryPhotos.length > 1;
+          const activeIdx = Math.min(activePhotoIndex[item.id] || 0, Math.max(0, galleryPhotos.length - 1));
+          const hasBeforeAfter = !hasGallery && Boolean(item.photoBefore && item.photoAfter);
+          const singlePhoto = galleryPhotos[0] || item.photo || item.photoAfter || item.photoBefore;
 
           return (
             <article
               key={item.id}
               className="bg-[var(--mnp-card-bg)] rounded-xl border border-[var(--mnp-border)] shadow-xs overflow-hidden transition-all"
             >
-              {/* Media Section: Before / After or Single Photo */}
-              {hasBeforeAfter ? (() => {
+              {/* Media Section: Multi-photo Gallery, Before/After, or Single Photo */}
+              {hasGallery ? (
+                <div className="relative">
+                  <div
+                    className="h-44 w-full bg-zinc-900 overflow-hidden relative cursor-pointer group"
+                    onClick={() => {
+                      const img = galleryPhotos[activeIdx];
+                      if (img) setPreviewImage({ url: img, title: isHi ? item.titleHi : item.titleEn });
+                    }}
+                  >
+                    <img
+                      src={galleryPhotos[activeIdx]}
+                      alt={isHi ? item.titleHi : item.titleEn}
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      loading="lazy"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent pointer-events-none" />
+                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/70 text-white text-[10px] font-bold backdrop-blur-xs">
+                      {activeIdx + 1} / {galleryPhotos.length}
+                    </span>
+                    <div className="absolute bottom-2 right-2 flex items-center gap-1 bg-black/60 text-white text-[10px] px-2 py-0.5 rounded-full backdrop-blur-xs">
+                      <Eye className="w-3 h-3" />
+                      <span>{isHi ? 'बड़ा देखें' : 'Zoom'}</span>
+                    </div>
+                  </div>
+                  <div className="flex gap-1.5 p-2 bg-[var(--mnp-surface-muted)] border-b border-[var(--mnp-border)] overflow-x-auto">
+                    {galleryPhotos.map((imgUrl, idx) => (
+                      <button
+                        key={`${item.id}-thumb-${idx}`}
+                        type="button"
+                        onClick={() => setActivePhotoIndex((prev) => ({ ...prev, [item.id]: idx }))}
+                        className={`w-11 h-11 rounded-md overflow-hidden shrink-0 border-2 transition-all ${
+                          idx === activeIdx
+                            ? 'border-[var(--mnp-primary)] ring-1 ring-[var(--mnp-primary)]'
+                            : 'border-transparent opacity-75 hover:opacity-100'
+                        }`}
+                      >
+                        <img src={imgUrl} alt="" className="w-full h-full object-cover" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : hasBeforeAfter ? (() => {
                 const tabs = getProjectPhotoTabs(item.id, isHi);
                 return (
                   <div className="relative">
@@ -245,15 +291,15 @@ export const AchievementsView: React.FC = () => {
                     </div>
                   </div>
                 );
-              })() : item.photo ? (
+              })() : singlePhoto ? (
                 <div
                   className="h-44 w-full bg-zinc-900 overflow-hidden relative cursor-pointer group"
                   onClick={() => {
-                    if (item.photo) setPreviewImage({ url: item.photo, title: isHi ? item.titleHi : item.titleEn });
+                    if (singlePhoto) setPreviewImage({ url: singlePhoto, title: isHi ? item.titleHi : item.titleEn });
                   }}
                 >
                   <img
-                    src={item.photo}
+                    src={singlePhoto}
                     alt={isHi ? item.titleHi : item.titleEn}
                     className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                     loading="lazy"

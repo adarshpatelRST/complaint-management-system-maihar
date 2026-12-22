@@ -117,6 +117,7 @@ export interface Notice {
   bodyEn: string;
   date: string;
   refNo: string;
+  createdAt?: string;
 }
 
 export interface TaxAccount {
@@ -264,6 +265,7 @@ export interface Employee extends OfficerStaff {
   pin: string;
   role: OfficerRole;
   active: boolean;
+  createdAt?: string;
 }
 
 export interface ParkingZoneStatus {
@@ -327,8 +329,10 @@ export interface AchievementItem {
   photoBefore?: string;
   photoAfter?: string;
   photo?: string;
+  photos?: string[];
   statusBadgeHi: string;
   statusBadgeEn: string;
+  createdAt?: string;
 }
 
 export interface NewsItem {
@@ -350,6 +354,9 @@ export interface NewsItem {
   sourceDeptHi: string;
   sourceDeptEn: string;
   photo?: string;
+  photos?: string[];
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface WaterTankerBooking {

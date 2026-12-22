@@ -25,6 +25,44 @@ export function formatDate(iso: string, lang: Language): string {
   }
 }
 
+export function formatLocalDateInput(date: Date = new Date()): string {
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+export function formatClockTimeLabels(input: Date | string = new Date()): {
+  timeHi: string;
+  timeEn: string;
+} {
+  const d = typeof input === 'string' ? new Date(input) : input;
+  const safeDate = Number.isNaN(d.getTime()) ? new Date() : d;
+  const hours24 = safeDate.getHours();
+  const minutes = String(safeDate.getMinutes()).padStart(2, '0');
+  const isPm = hours24 >= 12;
+  const hours12 = String(hours24 % 12 || 12).padStart(2, '0');
+  return {
+    timeHi: `${hours12}:${minutes} ${isPm ? 'अपराह्न' : 'पूर्वाह्न'}`,
+    timeEn: `${hours12}:${minutes} ${isPm ? 'PM' : 'AM'}`,
+  };
+}
+
+export function getNewsDisplayTime(
+  item: { timeHi: string; timeEn: string; createdAt?: string; updatedAt?: string },
+  lang: Language
+): string {
+  const timestamp = item.updatedAt || item.createdAt;
+  if (timestamp) {
+    const parsed = new Date(timestamp);
+    if (!Number.isNaN(parsed.getTime())) {
+      const labels = formatClockTimeLabels(parsed);
+      return lang === 'hi' ? labels.timeHi : labels.timeEn;
+    }
+  }
+  return lang === 'hi' ? item.timeHi : item.timeEn;
+}
+
 export function formatDurationMs(ms: number, lang: Language): string {
   const absMs = Math.abs(ms);
   const totalMinutes = Math.max(1, Math.round(absMs / (60 * 1000)));

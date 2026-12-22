@@ -186,6 +186,7 @@ CREATE TABLE IF NOT EXISTS municipal_works (
   photo_before_url TEXT,
   photo_after_url TEXT,
   photo_url TEXT,
+  photos_json JSONB NOT NULL DEFAULT '[]'::jsonb,
   status_badge_hi TEXT NOT NULL,
   status_badge_en TEXT NOT NULL,
   sort_order INTEGER NOT NULL DEFAULT 0,
@@ -212,6 +213,7 @@ CREATE TABLE IF NOT EXISTS news_articles (
   source_dept_hi TEXT NOT NULL,
   source_dept_en TEXT NOT NULL,
   photo_url TEXT,
+  photos_json JSONB NOT NULL DEFAULT '[]'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

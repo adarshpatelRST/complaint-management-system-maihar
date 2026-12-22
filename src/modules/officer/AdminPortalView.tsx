@@ -21,12 +21,13 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { CATEGORIES, SAMPLE_PHOTOS, WARDS } from '../../constants';
+import { CATEGORIES, WARDS } from '../../constants';
+import { MultiImageUpload } from '../../components/MultiImageUpload';
 import { StatusBadge } from '../../components/StatusBadge';
 import { UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
 import { AchievementItem, ComplaintCategoryId, NewsItem, Notice, OfficerRole } from '../../types';
-import { formatDate } from '../../utils/format';
+import { formatClockTimeLabels, formatDate, formatLocalDateInput, getNewsDisplayTime } from '../../utils/format';
 import { OfficerComplaintDetail } from './OfficerComplaintDetail';
 
 type AdminTab = 'employees' | 'works' | 'news' | 'notices' | 'live_feeds' | 'city_info' | 'requests';
@@ -69,6 +70,10 @@ export const AdminPortalView: React.FC = () => {
   const [tab, setTab] = useState<AdminTab>('employees');
   const [viewingComplaintId, setViewingComplaintId] = useState<string | null>(null);
   const [requestFilter, setRequestFilter] = useState<'all' | 'app_issues' | 'municipal'>('all');
+  const [pendingDelete, setPendingDelete] = useState<{
+    label: string;
+    onConfirm: () => void;
+  } | null>(null);
 
   // --- Employees Form State ---
   const [showAddEmp, setShowAddEmp] = useState(false);
@@ -78,7 +83,12 @@ export const AdminPortalView: React.FC = () => {
   const [empPin, setEmpPin] = useState('1234');
   const [empRole, setEmpRole] = useState<OfficerRole>('field_staff');
   const [empDept, setEmpDept] = useState<ComplaintCategoryId | 'all'>('sanitation');
-  const [empError, setEmpError] = useState('');
+  const [empErrors, setEmpErrors] = useState<{
+    name?: string;
+    empCode?: string;
+    mobile?: string;
+    pin?: string;
+  }>({});
 
   // --- Notice Form State ---
   const [showAddNotice, setShowAddNotice] = useState(false);
@@ -87,7 +97,7 @@ export const AdminPortalView: React.FC = () => {
   const [noticeTitle, setNoticeTitle] = useState('');
   const [noticeBody, setNoticeBody] = useState('');
   const [broadcastPush, setBroadcastPush] = useState(true);
-  const [noticeError, setNoticeError] = useState('');
+  const [noticeErrors, setNoticeErrors] = useState<{ title?: string; body?: string }>({});
 
   // --- Live Feeds Local Drafts ---
   const [ropewayText, setRopewayText] = useState(
@@ -104,6 +114,11 @@ export const AdminPortalView: React.FC = () => {
   const [ctOfficer, setCtOfficer] = useState('');
   const [ctDesig, setCtDesig] = useState('');
   const [ctPhone, setCtPhone] = useState('');
+  const [contactErrors, setContactErrors] = useState<{
+    dept?: string;
+    officer?: string;
+    phone?: string;
+  }>({});
   const [editingWard, setEditingWard] = useState<number | null>(null);
   const [wardCouncillor, setWardCouncillor] = useState('');
   const [wardOfficer, setWardOfficer] = useState('');
@@ -128,9 +143,13 @@ export const AdminPortalView: React.FC = () => {
   const [workMetricValue, setWorkMetricValue] = useState('');
   const [workMetricLabelHi, setWorkMetricLabelHi] = useState('');
   const [workMetricLabelEn, setWorkMetricLabelEn] = useState('');
-  const [workPhotoBefore, setWorkPhotoBefore] = useState('');
-  const [workPhotoAfter, setWorkPhotoAfter] = useState('');
-  const [workError, setWorkError] = useState('');
+  const [workPhotos, setWorkPhotos] = useState<string[]>([]);
+  const [workErrors, setWorkErrors] = useState<{
+    titleHi?: string;
+    titleEn?: string;
+    ward?: string;
+    photos?: string;
+  }>({});
   const [searchWork, setSearchWork] = useState('');
 
   // --- City News Form State ---
@@ -148,9 +167,17 @@ export const AdminPortalView: React.FC = () => {
   const [newsTimeEn, setNewsTimeEn] = useState('');
   const [newsSourceDeptHi, setNewsSourceDeptHi] = useState('');
   const [newsSourceDeptEn, setNewsSourceDeptEn] = useState('');
-  const [newsPhoto, setNewsPhoto] = useState('');
+  const [newsPhotos, setNewsPhotos] = useState<string[]>([]);
   const [newsIsBreaking, setNewsIsBreaking] = useState(false);
-  const [newsError, setNewsError] = useState('');
+  const [newsErrors, setNewsErrors] = useState<{
+    titleHi?: string;
+    titleEn?: string;
+    category?: string;
+    date?: string;
+    summaryHi?: string;
+    summaryEn?: string;
+    photos?: string;
+  }>({});
   const [searchNews, setSearchNews] = useState('');
 
   if (viewingComplaintId) {
@@ -175,28 +202,44 @@ export const AdminPortalView: React.FC = () => {
     e.preventDefault();
     const cleanedMobile = empMobile.replace(/\D/g, '');
     const cleanCode = empCode.trim().toUpperCase();
-    if (empName.trim().length < 2 || cleanCode.length < 3 || !/^[6-9]\d{9}$/.test(cleanedMobile) || empPin.length !== 4) {
-      setEmpError(
+    const nextErrors: { name?: string; empCode?: string; mobile?: string; pin?: string } = {};
+
+    if (empName.trim().length < 2) {
+      nextErrors.name =
         language === 'hi'
-          ? 'कृपया नाम, कर्मचारी आईडी, 10 अंकों का वैध मोबाइल (6-9 से शुरू) और 4 अंकों का पिन भरें।'
-          : 'Please enter name, employee code, valid 10-digit mobile (starting 6-9), and 4-digit PIN.'
-      );
-      return;
+          ? 'कृपया कर्मचारी का नाम (कम से कम 2 अक्षर) दर्ज करें।'
+          : 'Please enter full name (at least 2 characters).';
     }
-    if (employees.some((x) => x.empCode.toUpperCase() === cleanCode)) {
-      setEmpError(
-        language === 'hi' ? 'यह कर्मचारी आईडी पहले से मौजूद है।' : 'Employee code already exists.'
-      );
-      return;
+    if (cleanCode.length < 3) {
+      nextErrors.empCode =
+        language === 'hi'
+          ? 'कृपया मान्य कर्मचारी आईडी (कम से कम 3 अक्षर) दर्ज करें।'
+          : 'Please enter employee code (at least 3 characters).';
+    } else if (employees.some((x) => x.empCode.toUpperCase() === cleanCode)) {
+      nextErrors.empCode =
+        language === 'hi' ? 'यह कर्मचारी आईडी पहले से मौजूद है।' : 'Employee code already exists.';
     }
-    if (employees.some((x) => x.mobile === cleanedMobile)) {
-      setEmpError(
+    if (!/^[6-9]\d{9}$/.test(cleanedMobile)) {
+      nextErrors.mobile =
+        language === 'hi'
+          ? 'कृपया 10 अंकों का वैध मोबाइल नंबर (6-9 से शुरू) दर्ज करें।'
+          : 'Please enter a valid 10-digit mobile (starting 6-9).';
+    } else if (employees.some((x) => x.mobile === cleanedMobile)) {
+      nextErrors.mobile =
         language === 'hi'
           ? 'यह मोबाइल नंबर पहले से किसी अन्य कर्मचारी के लिए पंजीकृत है।'
-          : 'This mobile number is already registered to another employee.'
-      );
+          : 'This mobile number is already registered to another employee.';
+    }
+    if (empPin.length !== 4) {
+      nextErrors.pin =
+        language === 'hi' ? 'कृपया 4 अंकों का पिन दर्ज करें।' : 'Please enter a 4-digit PIN.';
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setEmpErrors(nextErrors);
       return;
     }
+
     const finalDept: ComplaintCategoryId | 'all' =
       empRole === 'dept_officer' || empRole === 'field_staff'
         ? empDept === 'all'
@@ -219,18 +262,27 @@ export const AdminPortalView: React.FC = () => {
     setEmpCode('');
     setEmpMobile('');
     setEmpPin('1234');
-    setEmpError('');
+    setEmpErrors({});
     setShowAddEmp(false);
   };
 
   const handleAddNotice = (e: React.FormEvent) => {
     e.preventDefault();
-    if (noticeTitle.trim().length < 4 || noticeBody.trim().length < 6) {
-      setNoticeError(
+    const nextErrors: { title?: string; body?: string } = {};
+    if (noticeTitle.trim().length < 4) {
+      nextErrors.title =
         language === 'hi'
-          ? 'कृपया सूचना का शीर्षक और विवरण दर्ज करें।'
-          : 'Please enter notice title and body.'
-      );
+          ? 'कृपया सूचना का शीर्षक (कम से कम 4 अक्षर) दर्ज करें।'
+          : 'Please enter notice title (at least 4 characters).';
+    }
+    if (noticeBody.trim().length < 6) {
+      nextErrors.body =
+        language === 'hi'
+          ? 'कृपया सूचना का पूरा विवरण (कम से कम 6 अक्षर) दर्ज करें।'
+          : 'Please enter notice body (at least 6 characters).';
+    }
+    if (Object.keys(nextErrors).length > 0) {
+      setNoticeErrors(nextErrors);
       return;
     }
     addNotice(
@@ -250,13 +302,29 @@ export const AdminPortalView: React.FC = () => {
     setNoticeTitle('');
     setNoticeBody('');
     setNoticeRef('');
-    setNoticeError('');
+    setNoticeErrors({});
     setShowAddNotice(false);
   };
 
   const handleAddContact = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!ctDept.trim() || !ctOfficer.trim() || !ctPhone.trim()) return;
+    const nextErrors: { dept?: string; officer?: string; phone?: string } = {};
+    if (!ctDept.trim()) {
+      nextErrors.dept =
+        language === 'hi' ? 'कृपया विभाग का नाम दर्ज करें।' : 'Please enter department name.';
+    }
+    if (!ctOfficer.trim()) {
+      nextErrors.officer =
+        language === 'hi' ? 'कृपया अधिकारी का नाम दर्ज करें।' : 'Please enter officer name.';
+    }
+    if (!ctPhone.trim()) {
+      nextErrors.phone =
+        language === 'hi' ? 'कृपया संपर्क नंबर दर्ज करें।' : 'Please enter phone number.';
+    }
+    if (Object.keys(nextErrors).length > 0) {
+      setContactErrors(nextErrors);
+      return;
+    }
     addContact({
       departmentHi: ctDept.trim(),
       departmentEn: ctDept.trim(),
@@ -272,8 +340,12 @@ export const AdminPortalView: React.FC = () => {
     setCtOfficer('');
     setCtDesig('');
     setCtPhone('');
+    setContactErrors({});
     setShowAddContact(false);
   };
+
+  const collectDistinctImages = (list: Array<string | undefined>): string[] =>
+    Array.from(new Set(list.map((u) => u?.trim() || '').filter(Boolean)));
 
   const openAddWork = () => {
     setEditingWorkId(null);
@@ -282,15 +354,14 @@ export const AdminPortalView: React.FC = () => {
     setWorkCategory('roads');
     setWorkDescHi('');
     setWorkDescEn('');
-    setWorkCompletionDate(new Date().toISOString().split('T')[0]);
+    setWorkCompletionDate(formatLocalDateInput(new Date()));
     setWorkWard(1);
     setWorkBudget('');
     setWorkMetricValue('');
     setWorkMetricLabelHi('');
     setWorkMetricLabelEn('');
-    setWorkPhotoBefore('');
-    setWorkPhotoAfter('');
-    setWorkError('');
+    setWorkPhotos([]);
+    setWorkErrors({});
     setShowWorkModal(true);
   };
 
@@ -307,59 +378,65 @@ export const AdminPortalView: React.FC = () => {
     setWorkMetricValue(item.keyMetric?.value || '');
     setWorkMetricLabelHi(item.keyMetric?.labelHi || '');
     setWorkMetricLabelEn(item.keyMetric?.labelEn || '');
-    setWorkPhotoBefore(item.photoBefore || '');
-    setWorkPhotoAfter(item.photoAfter || item.photo || '');
-    setWorkError('');
+    setWorkPhotos(
+      item.photos && item.photos.length > 0
+        ? collectDistinctImages(item.photos)
+        : collectDistinctImages([item.photo, item.photoAfter, item.photoBefore])
+    );
+    setWorkErrors({});
     setShowWorkModal(true);
   };
 
   const isValidMediaUrl = (val: string) =>
     !val.trim() || /^(https?:\/\/|\/|data:image\/|pgmedia:\/\/)/i.test(val.trim());
 
-  const getWorkValidationError = (overrides?: {
+  const getWorkValidationErrors = (overrides?: {
     titleHi?: string;
     titleEn?: string;
     ward?: number | undefined;
-    photoBefore?: string;
-    photoAfter?: string;
+    photos?: string[];
   }) => {
     const titleHi = overrides?.titleHi ?? workTitleHi;
     const titleEn = overrides?.titleEn ?? workTitleEn;
     const ward = overrides && 'ward' in overrides ? overrides.ward : workWard;
-    const photoBefore = overrides?.photoBefore ?? workPhotoBefore;
-    const photoAfter = overrides?.photoAfter ?? workPhotoAfter;
+    const photos = overrides?.photos ?? workPhotos;
+    const errs: { titleHi?: string; titleEn?: string; ward?: string; photos?: string } = {};
 
     if (titleHi.trim().length < 2) {
-      return language === 'hi'
-        ? 'कृपया कार्य का हिन्दी शीर्षक कम से कम 2 अक्षरों में दर्ज करें।'
-        : 'Please enter a Hindi title (at least 2 characters).';
+      errs.titleHi =
+        language === 'hi'
+          ? 'कृपया कार्य का हिन्दी शीर्षक कम से कम 2 अक्षरों में दर्ज करें।'
+          : 'Please enter a Hindi title (at least 2 characters).';
     }
     if (titleEn.trim().length < 2) {
-      return language === 'hi'
-        ? 'कृपया कार्य का अंग्रेज़ी शीर्षक कम से कम 2 अक्षरों में दर्ज करें।'
-        : 'Please enter an English title (at least 2 characters).';
+      errs.titleEn =
+        language === 'hi'
+          ? 'कृपया कार्य का अंग्रेज़ी शीर्षक कम से कम 2 अक्षरों में दर्ज करें।'
+          : 'Please enter an English title (at least 2 characters).';
     }
     if (ward !== undefined && !WARDS.some((w) => w.id === ward)) {
-      return language === 'hi'
-        ? 'कृपया सूची में से एक मान्य वार्ड चुनें।'
-        : 'Please select a valid municipal ward.';
+      errs.ward =
+        language === 'hi'
+          ? 'कृपया सूची में से एक मान्य वार्ड चुनें।'
+          : 'Please select a valid municipal ward.';
     }
-    if (!isValidMediaUrl(photoBefore) || !isValidMediaUrl(photoAfter)) {
-      return language === 'hi'
-        ? 'फोटो URL http://, https:// या / से शुरू होना चाहिए।'
-        : 'Photo URL must start with http://, https://, or /.';
+    if (photos.some((p) => !isValidMediaUrl(p))) {
+      errs.photos =
+        language === 'hi'
+          ? 'कृपया केवल मान्य इमेज अपलोड करें।'
+          : 'Please upload valid image files only.';
     }
-    return '';
+    return errs;
   };
 
   const handleSaveWork = (e: React.FormEvent) => {
     e.preventDefault();
-    const validationError = getWorkValidationError();
-    if (validationError) {
-      setWorkError(validationError);
+    const validationErrors = getWorkValidationErrors();
+    if (Object.keys(validationErrors).length > 0) {
+      setWorkErrors(validationErrors);
       return;
     }
-    setWorkError('');
+    setWorkErrors({});
 
     const categoryLabels: Record<AchievementItem['category'], { hi: string; en: string }> = {
       roads: { hi: 'सड़क विकास', en: 'Roads & Infrastructure' },
@@ -378,7 +455,7 @@ export const AdminPortalView: React.FC = () => {
       categoryLabelEn: categoryLabels[workCategory].en,
       descriptionHi: workDescHi.trim(),
       descriptionEn: workDescEn.trim(),
-      completionDate: workCompletionDate || new Date().toISOString().split('T')[0],
+      completionDate: workCompletionDate || formatLocalDateInput(new Date()),
       ward: workWard,
       wardNameHi: workWard ? `वार्ड ${workWard}` : undefined,
       wardNameEn: workWard ? `Ward ${workWard}` : undefined,
@@ -390,9 +467,10 @@ export const AdminPortalView: React.FC = () => {
           labelEn: workMetricLabelEn.trim() || 'Metric',
         }
         : undefined,
-      photoBefore: workPhotoBefore.trim() || undefined,
-      photoAfter: workPhotoAfter.trim() || undefined,
-      photo: workPhotoAfter.trim() || workPhotoBefore.trim() || undefined,
+      photos: workPhotos,
+      photoBefore: workPhotos.length > 1 ? workPhotos[0] : undefined,
+      photoAfter: workPhotos.length > 1 ? workPhotos[1] : undefined,
+      photo: workPhotos[0] || undefined,
       statusBadgeHi: 'कार्य पूर्ण',
       statusBadgeEn: 'Completed',
     };
@@ -406,6 +484,8 @@ export const AdminPortalView: React.FC = () => {
   };
 
   const openAddNews = () => {
+    const now = new Date();
+    const { timeHi, timeEn } = formatClockTimeLabels(now);
     setEditingNewsId(null);
     setNewsTitleHi('');
     setNewsTitleEn('');
@@ -414,14 +494,14 @@ export const AdminPortalView: React.FC = () => {
     setNewsSummaryEn('');
     setNewsContentHi('');
     setNewsContentEn('');
-    setNewsDate(new Date().toISOString().split('T')[0]);
-    setNewsTimeHi('10:00 पूर्वाह्न');
-    setNewsTimeEn('10:00 AM');
+    setNewsDate(formatLocalDateInput(now));
+    setNewsTimeHi(timeHi);
+    setNewsTimeEn(timeEn);
     setNewsSourceDeptHi(language === 'hi' ? 'नगर पालिका प्रशासन मैहर' : 'Municipal Administration Maihar');
     setNewsSourceDeptEn('Municipal Administration Maihar');
-    setNewsPhoto('');
+    setNewsPhotos([]);
     setNewsIsBreaking(false);
-    setNewsError('');
+    setNewsErrors({});
     setShowNewsModal(true);
   };
 
@@ -439,73 +519,93 @@ export const AdminPortalView: React.FC = () => {
     setNewsTimeEn(item.timeEn);
     setNewsSourceDeptHi(item.sourceDeptHi);
     setNewsSourceDeptEn(item.sourceDeptEn);
-    setNewsPhoto(item.photo || '');
+    setNewsPhotos(
+      item.photos && item.photos.length > 0
+        ? collectDistinctImages(item.photos)
+        : collectDistinctImages([item.photo])
+    );
     setNewsIsBreaking(Boolean(item.isBreaking));
-    setNewsError('');
+    setNewsErrors({});
     setShowNewsModal(true);
   };
 
-  const getNewsValidationError = (overrides?: {
+  const getNewsValidationErrors = (overrides?: {
     titleHi?: string;
     titleEn?: string;
     category?: NewsItem['category'];
     date?: string;
     summaryHi?: string;
     summaryEn?: string;
-    photo?: string;
-  }): string => {
+    photos?: string[];
+  }) => {
     const titleHi = (overrides?.titleHi ?? newsTitleHi).trim();
     const titleEn = (overrides?.titleEn ?? newsTitleEn).trim();
     const category = overrides?.category ?? newsCategory;
     const date = (overrides?.date ?? newsDate).trim();
     const summaryHi = (overrides?.summaryHi ?? newsSummaryHi).trim();
     const summaryEn = (overrides?.summaryEn ?? newsSummaryEn).trim();
-    const photo = (overrides?.photo ?? newsPhoto).trim();
+    const photos = overrides?.photos ?? newsPhotos;
+    const errs: {
+      titleHi?: string;
+      titleEn?: string;
+      category?: string;
+      date?: string;
+      summaryHi?: string;
+      summaryEn?: string;
+      photos?: string;
+    } = {};
 
     if (titleHi.length < 2) {
-      return language === 'hi'
-        ? 'शीर्षक (हिन्दी) कम से कम 2 अक्षरों का होना चाहिए।'
-        : 'Title (Hindi) must be at least 2 characters.';
+      errs.titleHi =
+        language === 'hi'
+          ? 'शीर्षक (हिन्दी) कम से कम 2 अक्षरों का होना चाहिए।'
+          : 'Title (Hindi) must be at least 2 characters.';
     }
     if (titleEn.length < 2) {
-      return language === 'hi'
-        ? 'शीर्षक (अंग्रेज़ी) कम से कम 2 अक्षरों का होना चाहिए।'
-        : 'Title (English) must be at least 2 characters.';
+      errs.titleEn =
+        language === 'hi'
+          ? 'शीर्षक (अंग्रेज़ी) कम से कम 2 अक्षरों का होना चाहिए।'
+          : 'Title (English) must be at least 2 characters.';
     }
     if (!['announcement', 'sanitation', 'water', 'temple', 'civic', 'alert'].includes(category)) {
-      return language === 'hi' ? 'कृपया मान्य श्रेणी चुनें।' : 'Please select a valid category.';
+      errs.category =
+        language === 'hi' ? 'कृपया मान्य श्रेणी चुनें।' : 'Please select a valid category.';
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      return language === 'hi'
-        ? 'कृपया मान्य प्रकाशन तिथि (YYYY-MM-DD) चुनें।'
-        : 'Please select a valid publish date (YYYY-MM-DD).';
+      errs.date =
+        language === 'hi'
+          ? 'कृपया मान्य प्रकाशन तिथि (YYYY-MM-DD) चुनें।'
+          : 'Please select a valid publish date (YYYY-MM-DD).';
     }
     if (summaryHi.length < 2) {
-      return language === 'hi'
-        ? 'संक्षिप्त विवरण (हिन्दी) कम से कम 2 अक्षरों का होना चाहिए।'
-        : 'Summary (Hindi) must be at least 2 characters.';
+      errs.summaryHi =
+        language === 'hi'
+          ? 'संक्षिप्त विवरण (हिन्दी) कम से कम 2 अक्षरों का होना चाहिए।'
+          : 'Summary (Hindi) must be at least 2 characters.';
     }
     if (summaryEn.length < 2) {
-      return language === 'hi'
-        ? 'संक्षिप्त विवरण (अंग्रेज़ी) कम से कम 2 अक्षरों का होना चाहिए।'
-        : 'Summary (English) must be at least 2 characters.';
+      errs.summaryEn =
+        language === 'hi'
+          ? 'संक्षिप्त विवरण (अंग्रेज़ी) कम से कम 2 अक्षरों का होना चाहिए।'
+          : 'Summary (English) must be at least 2 characters.';
     }
-    if (!isValidMediaUrl(photo)) {
-      return language === 'hi'
-        ? 'फोटो URL http://, https:// या / से शुरू होना चाहिए।'
-        : 'Photo URL must start with http://, https://, or /.';
+    if (photos.some((p) => !isValidMediaUrl(p))) {
+      errs.photos =
+        language === 'hi'
+          ? 'कृपया केवल मान्य इमेज अपलोड करें।'
+          : 'Please upload valid image files only.';
     }
-    return '';
+    return errs;
   };
 
   const handleSaveNews = (e: React.FormEvent) => {
     e.preventDefault();
-    const validationErr = getNewsValidationError();
-    if (validationErr) {
-      setNewsError(validationErr);
+    const validationErrs = getNewsValidationErrors();
+    if (Object.keys(validationErrs).length > 0) {
+      setNewsErrors(validationErrs);
       return;
     }
-    setNewsError('');
+    setNewsErrors({});
 
     const newsCategoryLabels: Record<NewsItem['category'], { hi: string; en: string }> = {
       announcement: { hi: 'घोषणा', en: 'Announcement' },
@@ -515,6 +615,10 @@ export const AdminPortalView: React.FC = () => {
       civic: { hi: 'लोक निर्माण', en: 'Civic Works' },
       alert: { hi: 'सतर्कता अलर्ट', en: 'Alert' },
     };
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const { timeHi, timeEn } = formatClockTimeLabels(now);
 
     const payload = {
       titleHi: newsTitleHi.trim(),
@@ -526,14 +630,16 @@ export const AdminPortalView: React.FC = () => {
       summaryEn: newsSummaryEn.trim(),
       contentHi: newsContentHi.trim() || newsSummaryHi.trim(),
       contentEn: newsContentEn.trim() || newsSummaryEn.trim(),
-      date: newsDate || new Date().toISOString().split('T')[0],
-      timeHi: newsTimeHi.trim() || '10:00 पूर्वाह्न',
-      timeEn: newsTimeEn.trim() || '10:00 AM',
+      date: newsDate || formatLocalDateInput(now),
+      timeHi,
+      timeEn,
       isToday: true,
       isBreaking: newsIsBreaking,
       sourceDeptHi: newsSourceDeptHi.trim() || (language === 'hi' ? 'नगर पालिका प्रशासन' : 'Municipal Administration'),
       sourceDeptEn: newsSourceDeptEn.trim() || 'Municipal Administration',
-      photo: newsPhoto.trim() || undefined,
+      photos: newsPhotos,
+      photo: newsPhotos[0] || undefined,
+      ...(editingNewsId ? { updatedAt: nowIso } : { createdAt: nowIso, updatedAt: nowIso }),
     };
 
     if (editingNewsId) {
@@ -597,31 +703,102 @@ export const AdminPortalView: React.FC = () => {
           </div>
 
           {showAddEmp && (
-            <form onSubmit={handleAddEmployee} className={`${UI.card} p-3.5 space-y-2.5`}>
+            <form noValidate onSubmit={handleAddEmployee} className={`${UI.card} p-3.5 space-y-2.5`}>
               <h3 className="text-xs font-bold text-[var(--mnp-primary)]">{t.addEmployeeBtn}</h3>
-              <input
-                type="text"
-                value={empName}
-                onChange={(e) => setEmpName(e.target.value)}
-                placeholder={language === 'hi' ? 'कर्मचारी का पूरा नाम' : 'Full name'}
-                className={UI.input}
-              />
-              <div className="grid grid-cols-2 gap-2">
+              <div>
                 <input
                   type="text"
-                  value={empCode}
-                  onChange={(e) => setEmpCode(e.target.value)}
-                  placeholder="EMP-FS-06"
-                  className={`${UI.input} uppercase`}
+                  value={empName}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setEmpName(val);
+                    if (empErrors.name) {
+                      setEmpErrors((prev) => ({
+                        ...prev,
+                        name:
+                          val.trim().length < 2
+                            ? language === 'hi'
+                              ? 'कृपया कर्मचारी का नाम (कम से कम 2 अक्षर) दर्ज करें।'
+                              : 'Please enter full name (at least 2 characters).'
+                            : undefined,
+                      }));
+                    }
+                  }}
+                  placeholder={language === 'hi' ? 'कर्मचारी का पूरा नाम' : 'Full name'}
+                  className={`${UI.input} ${empErrors.name ? 'border-[var(--mnp-error)]' : ''}`}
                 />
-                <input
-                  type="tel"
-                  maxLength={10}
-                  value={empMobile}
-                  onChange={(e) => setEmpMobile(e.target.value.replace(/\D/g, ''))}
-                  placeholder={language === 'hi' ? '10 अंक मोबाइल' : '10-digit mobile'}
-                  className={`${UI.input} tabular-nums`}
-                />
+                {empErrors.name && (
+                  <p className={`${UI.errorText} mt-1`} role="alert">
+                    {empErrors.name}
+                  </p>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <input
+                    type="text"
+                    value={empCode}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setEmpCode(val);
+                      if (empErrors.empCode) {
+                        const clean = val.trim().toUpperCase();
+                        setEmpErrors((prev) => ({
+                          ...prev,
+                          empCode:
+                            clean.length < 3
+                              ? language === 'hi'
+                                ? 'कृपया मान्य कर्मचारी आईडी (कम से कम 3 अक्षर) दर्ज करें।'
+                                : 'Please enter employee code (at least 3 characters).'
+                              : employees.some((x) => x.empCode.toUpperCase() === clean)
+                                ? language === 'hi'
+                                  ? 'यह कर्मचारी आईडी पहले से मौजूद है।'
+                                  : 'Employee code already exists.'
+                                : undefined,
+                        }));
+                      }
+                    }}
+                    placeholder="EMP-FS-06"
+                    className={`${UI.input} uppercase ${empErrors.empCode ? 'border-[var(--mnp-error)]' : ''}`}
+                  />
+                  {empErrors.empCode && (
+                    <p className={`${UI.errorText} mt-1`} role="alert">
+                      {empErrors.empCode}
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <input
+                    type="tel"
+                    maxLength={10}
+                    value={empMobile}
+                    onChange={(e) => {
+                      const cleaned = e.target.value.replace(/\D/g, '');
+                      setEmpMobile(cleaned);
+                      if (empErrors.mobile) {
+                        setEmpErrors((prev) => ({
+                          ...prev,
+                          mobile: !/^[6-9]\d{9}$/.test(cleaned)
+                            ? language === 'hi'
+                              ? 'कृपया 10 अंकों का वैध मोबाइल नंबर (6-9 से शुरू) दर्ज करें।'
+                              : 'Please enter a valid 10-digit mobile (starting 6-9).'
+                            : employees.some((x) => x.mobile === cleaned)
+                              ? language === 'hi'
+                                ? 'यह मोबाइल नंबर पहले से किसी अन्य कर्मचारी के लिए पंजीकृत है।'
+                                : 'This mobile number is already registered to another employee.'
+                              : undefined,
+                        }));
+                      }
+                    }}
+                    placeholder={language === 'hi' ? '10 अंक मोबाइल' : '10-digit mobile'}
+                    className={`${UI.input} tabular-nums ${empErrors.mobile ? 'border-[var(--mnp-error)]' : ''}`}
+                  />
+                  {empErrors.mobile && (
+                    <p className={`${UI.errorText} mt-1`} role="alert">
+                      {empErrors.mobile}
+                    </p>
+                  )}
+                </div>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <select
@@ -643,14 +820,35 @@ export const AdminPortalView: React.FC = () => {
                   <option value="mayor">{roleLabels.mayor}</option>
                   <option value="admin">{roleLabels.admin}</option>
                 </select>
-                <input
-                  type="text"
-                  maxLength={4}
-                  value={empPin}
-                  onChange={(e) => setEmpPin(e.target.value.replace(/\D/g, ''))}
-                  placeholder="PIN (1234)"
-                  className={`${UI.input} tabular-nums`}
-                />
+                <div>
+                  <input
+                    type="text"
+                    maxLength={4}
+                    value={empPin}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, '');
+                      setEmpPin(val);
+                      if (empErrors.pin) {
+                        setEmpErrors((prev) => ({
+                          ...prev,
+                          pin:
+                            val.length !== 4
+                              ? language === 'hi'
+                                ? 'कृपया 4 अंकों का पिन दर्ज करें।'
+                                : 'Please enter a 4-digit PIN.'
+                              : undefined,
+                        }));
+                      }
+                    }}
+                    placeholder="PIN (1234)"
+                    className={`${UI.input} tabular-nums ${empErrors.pin ? 'border-[var(--mnp-error)]' : ''}`}
+                  />
+                  {empErrors.pin && (
+                    <p className={`${UI.errorText} mt-1`} role="alert">
+                      {empErrors.pin}
+                    </p>
+                  )}
+                </div>
               </div>
               <select
                 value={empDept}
@@ -669,7 +867,6 @@ export const AdminPortalView: React.FC = () => {
                   </option>
                 ))}
               </select>
-              {empError && <p className={UI.errorText}>{empError}</p>}
               <div className="flex gap-2">
                 <button
                   type="button"
@@ -785,7 +982,12 @@ export const AdminPortalView: React.FC = () => {
                         <button
                           type="button"
                           aria-label={t.deleteBtn}
-                          onClick={() => deleteEmployee(emp.id)}
+                          onClick={() =>
+                            setPendingDelete({
+                              label: language === 'hi' ? emp.nameHi : emp.nameEn,
+                              onConfirm: () => deleteEmployee(emp.id),
+                            })
+                          }
                           className="min-h-[38px] min-w-[38px] rounded-[8px] border border-[#F5B8B8] dark:border-[#7A272D] bg-[var(--mnp-error-bg)] text-[var(--mnp-error)] flex items-center justify-center"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -862,11 +1064,21 @@ export const AdminPortalView: React.FC = () => {
                     onChange={(e) => {
                       const val = e.target.value;
                       setWorkTitleHi(val);
-                      if (workError) setWorkError(getWorkValidationError({ titleHi: val }));
+                      if (workErrors.titleHi) {
+                        setWorkErrors((prev) => ({
+                          ...prev,
+                          titleHi: getWorkValidationErrors({ titleHi: val }).titleHi,
+                        }));
+                      }
                     }}
                     placeholder="उदा. घंटाघर से स्टेशन रोड चौड़ीकरण एवं डामरीकरण"
-                    className={`${UI.input} w-full`}
+                    className={`${UI.input} w-full ${workErrors.titleHi ? 'border-[var(--mnp-error)]' : ''}`}
                   />
+                  {workErrors.titleHi && (
+                    <p className={`${UI.errorText} mt-1`} role="alert">
+                      {workErrors.titleHi}
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -880,11 +1092,21 @@ export const AdminPortalView: React.FC = () => {
                     onChange={(e) => {
                       const val = e.target.value;
                       setWorkTitleEn(val);
-                      if (workError) setWorkError(getWorkValidationError({ titleEn: val }));
+                      if (workErrors.titleEn) {
+                        setWorkErrors((prev) => ({
+                          ...prev,
+                          titleEn: getWorkValidationErrors({ titleEn: val }).titleEn,
+                        }));
+                      }
                     }}
                     placeholder="e.g. Ghantaghar to Station Road Widening & Asphalt"
-                    className={`${UI.input} w-full`}
+                    className={`${UI.input} w-full ${workErrors.titleEn ? 'border-[var(--mnp-error)]' : ''}`}
                   />
+                  {workErrors.titleEn && (
+                    <p className={`${UI.errorText} mt-1`} role="alert">
+                      {workErrors.titleEn}
+                    </p>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
@@ -914,9 +1136,14 @@ export const AdminPortalView: React.FC = () => {
                       onChange={(e) => {
                         const val = e.target.value ? Number(e.target.value) : undefined;
                         setWorkWard(val);
-                        if (workError) setWorkError(getWorkValidationError({ ward: val }));
+                        if (workErrors.ward) {
+                          setWorkErrors((prev) => ({
+                            ...prev,
+                            ward: getWorkValidationErrors({ ward: val }).ward,
+                          }));
+                        }
                       }}
-                      className={`${UI.input} w-full text-xs`}
+                      className={`${UI.input} w-full text-xs ${workErrors.ward ? 'border-[var(--mnp-error)]' : ''}`}
                     >
                       <option value="">
                         {language === 'hi' ? 'सभी वार्ड / नगर स्तर' : 'All Wards / Citywide'}
@@ -932,6 +1159,11 @@ export const AdminPortalView: React.FC = () => {
                         </option>
                       )}
                     </select>
+                    {workErrors.ward && (
+                      <p className={`${UI.errorText} mt-1`} role="alert">
+                        {workErrors.ward}
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -1023,68 +1255,27 @@ export const AdminPortalView: React.FC = () => {
                   />
                 </div>
 
-                {/* Photos & Presets */}
-                <div className="space-y-1.5 p-2.5 rounded-[12px] bg-[var(--mnp-surface-muted)] border border-[var(--mnp-border)]">
-                  <div className="font-bold text-[var(--mnp-text)] text-xs mb-1">
-                    {language === 'hi' ? 'कार्य की तस्वीरें (Before / After Photos)' : 'Work Photos'}
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <span className="text-[11px] text-[var(--mnp-text-secondary)] block mb-1">Before Photo URL:</span>
-                      <input
-                        type="text"
-                        value={workPhotoBefore}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setWorkPhotoBefore(val);
-                          if (workError) setWorkError(getWorkValidationError({ photoBefore: val }));
-                        }}
-                        placeholder="URL..."
-                        className={`${UI.input} w-full text-xs`}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setWorkPhotoBefore(SAMPLE_PHOTOS.pothole);
-                          if (workError) setWorkError(getWorkValidationError({ photoBefore: SAMPLE_PHOTOS.pothole }));
-                        }}
-                        className="text-[10px] text-[var(--mnp-primary)] font-bold mt-1 hover:underline block"
-                      >
-                        + {language === 'hi' ? 'सैंपल गढ्ढा फोटो' : 'Sample Pothole'}
-                      </button>
-                    </div>
-                    <div>
-                      <span className="text-[11px] text-[var(--mnp-text-secondary)] block mb-1">After Photo URL:</span>
-                      <input
-                        type="text"
-                        value={workPhotoAfter}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setWorkPhotoAfter(val);
-                          if (workError) setWorkError(getWorkValidationError({ photoAfter: val }));
-                        }}
-                        placeholder="URL..."
-                        className={`${UI.input} w-full text-xs`}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setWorkPhotoAfter(SAMPLE_PHOTOS.repairedRoad);
-                          if (workError) setWorkError(getWorkValidationError({ photoAfter: SAMPLE_PHOTOS.repairedRoad }));
-                        }}
-                        className="text-[10px] text-[var(--mnp-primary)] font-bold mt-1 hover:underline block"
-                      >
-                        + {language === 'hi' ? 'सैंपल पूर्ण फोटो' : 'Sample Repaired'}
-                      </button>
-                    </div>
-                  </div>
+                {/* Work Image Upload Widget */}
+                <div>
+                  <MultiImageUpload
+                    values={workPhotos}
+                    onChange={(nextPhotos) => {
+                      setWorkPhotos(nextPhotos);
+                      if (workErrors.photos) {
+                        setWorkErrors((prev) => ({
+                          ...prev,
+                          photos: getWorkValidationErrors({ photos: nextPhotos }).photos,
+                        }));
+                      }
+                    }}
+                    label={language === 'hi' ? 'कार्य की तस्वीरें (वैकल्पिक)' : 'Work Photos (Optional)'}
+                  />
+                  {workErrors.photos && (
+                    <p className={`${UI.errorText} mt-1`} role="alert">
+                      {workErrors.photos}
+                    </p>
+                  )}
                 </div>
-
-                {workError && (
-                  <p className={UI.errorText} role="alert">
-                    {workError}
-                  </p>
-                )}
 
                 <div className="flex justify-end gap-2 pt-2">
                   <button
@@ -1121,7 +1312,8 @@ export const AdminPortalView: React.FC = () => {
                 );
               })
               .map((item) => {
-                const photo = item.photoAfter || item.photo || item.photoBefore;
+                const photo = item.photos?.[0] || item.photoAfter || item.photo || item.photoBefore;
+                const extraCount = item.photos && item.photos.length > 1 ? item.photos.length - 1 : 0;
                 return (
                   <div key={item.id} className={`${UI.card} p-3.5 space-y-2.5 text-xs`}>
                     <div className="flex items-start justify-between gap-2">
@@ -1148,11 +1340,18 @@ export const AdminPortalView: React.FC = () => {
                       </div>
 
                       {photo && (
-                        <img
-                          src={photo}
-                          alt={item.titleHi}
-                          className="w-14 h-14 rounded-[10px] object-cover shrink-0 bg-[var(--mnp-surface-muted)] border border-[var(--mnp-border)]"
-                        />
+                        <div className="relative w-14 h-14 shrink-0">
+                          <img
+                            src={photo}
+                            alt={item.titleHi}
+                            className="w-14 h-14 rounded-[10px] object-cover bg-[var(--mnp-surface-muted)] border border-[var(--mnp-border)]"
+                          />
+                          {extraCount > 0 && (
+                            <span className="absolute -bottom-1 -right-1 px-1.5 py-0.5 rounded-full bg-[var(--mnp-primary)] text-white text-[9px] font-bold shadow">
+                              +{extraCount}
+                            </span>
+                          )}
+                        </div>
                       )}
                     </div>
 
@@ -1177,7 +1376,12 @@ export const AdminPortalView: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          onClick={() => deleteAchievement(item.id)}
+                          onClick={() =>
+                            setPendingDelete({
+                              label: language === 'hi' ? item.titleHi : item.titleEn,
+                              onConfirm: () => deleteAchievement(item.id),
+                            })
+                          }
                           aria-label={t.deleteBtn}
                           className="min-h-[34px] min-w-[34px] rounded-[8px] border border-[#F5B8B8] dark:border-[#7A272D] bg-[var(--mnp-error-bg)] text-[var(--mnp-error)] flex items-center justify-center transition-colors"
                         >
@@ -1254,11 +1458,21 @@ export const AdminPortalView: React.FC = () => {
                     onChange={(e) => {
                       const val = e.target.value;
                       setNewsTitleHi(val);
-                      if (newsError) setNewsError(getNewsValidationError({ titleHi: val }));
+                      if (newsErrors.titleHi) {
+                        setNewsErrors((prev) => ({
+                          ...prev,
+                          titleHi: getNewsValidationErrors({ titleHi: val }).titleHi,
+                        }));
+                      }
                     }}
                     placeholder="उदा. शारदा देवी मेला: नगर पालिका द्वारा विशेष सफाई एवं प्रकाश व्यवस्था"
-                    className={`${UI.input} w-full`}
+                    className={`${UI.input} w-full ${newsErrors.titleHi ? 'border-[var(--mnp-error)]' : ''}`}
                   />
+                  {newsErrors.titleHi && (
+                    <p className={`${UI.errorText} mt-1`} role="alert">
+                      {newsErrors.titleHi}
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -1272,11 +1486,21 @@ export const AdminPortalView: React.FC = () => {
                     onChange={(e) => {
                       const val = e.target.value;
                       setNewsTitleEn(val);
-                      if (newsError) setNewsError(getNewsValidationError({ titleEn: val }));
+                      if (newsErrors.titleEn) {
+                        setNewsErrors((prev) => ({
+                          ...prev,
+                          titleEn: getNewsValidationErrors({ titleEn: val }).titleEn,
+                        }));
+                      }
                     }}
                     placeholder="e.g. Sharda Devi Fair: Special Cleanliness & Lighting Drive"
-                    className={`${UI.input} w-full`}
+                    className={`${UI.input} w-full ${newsErrors.titleEn ? 'border-[var(--mnp-error)]' : ''}`}
                   />
+                  {newsErrors.titleEn && (
+                    <p className={`${UI.errorText} mt-1`} role="alert">
+                      {newsErrors.titleEn}
+                    </p>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
@@ -1289,9 +1513,14 @@ export const AdminPortalView: React.FC = () => {
                       onChange={(e) => {
                         const val = e.target.value as NewsItem['category'];
                         setNewsCategory(val);
-                        if (newsError) setNewsError(getNewsValidationError({ category: val }));
+                        if (newsErrors.category) {
+                          setNewsErrors((prev) => ({
+                            ...prev,
+                            category: getNewsValidationErrors({ category: val }).category,
+                          }));
+                        }
                       }}
-                      className={`${UI.input} w-full text-xs`}
+                      className={`${UI.input} w-full text-xs ${newsErrors.category ? 'border-[var(--mnp-error)]' : ''}`}
                     >
                       <option value="announcement">घोषणा (Announcement)</option>
                       <option value="sanitation">स्वच्छता (Sanitation)</option>
@@ -1300,6 +1529,11 @@ export const AdminPortalView: React.FC = () => {
                       <option value="civic">लोक निर्माण (Civic Works)</option>
                       <option value="alert">सतर्कता अलर्ट (Alert)</option>
                     </select>
+                    {newsErrors.category && (
+                      <p className={`${UI.errorText} mt-1`} role="alert">
+                        {newsErrors.category}
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label className="font-bold text-[var(--mnp-text-secondary)] block mb-1">
@@ -1311,10 +1545,20 @@ export const AdminPortalView: React.FC = () => {
                       onChange={(e) => {
                         const val = e.target.value;
                         setNewsDate(val);
-                        if (newsError) setNewsError(getNewsValidationError({ date: val }));
+                        if (newsErrors.date) {
+                          setNewsErrors((prev) => ({
+                            ...prev,
+                            date: getNewsValidationErrors({ date: val }).date,
+                          }));
+                        }
                       }}
-                      className={`${UI.input} w-full`}
+                      className={`${UI.input} w-full ${newsErrors.date ? 'border-[var(--mnp-error)]' : ''}`}
                     />
+                    {newsErrors.date && (
+                      <p className={`${UI.errorText} mt-1`} role="alert">
+                        {newsErrors.date}
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -1356,11 +1600,21 @@ export const AdminPortalView: React.FC = () => {
                     onChange={(e) => {
                       const val = e.target.value;
                       setNewsSummaryHi(val);
-                      if (newsError) setNewsError(getNewsValidationError({ summaryHi: val }));
+                      if (newsErrors.summaryHi) {
+                        setNewsErrors((prev) => ({
+                          ...prev,
+                          summaryHi: getNewsValidationErrors({ summaryHi: val }).summaryHi,
+                        }));
+                      }
                     }}
                     placeholder="समाचार का संक्षिप्त सारांश..."
-                    className={`${UI.input} w-full`}
+                    className={`${UI.input} w-full ${newsErrors.summaryHi ? 'border-[var(--mnp-error)]' : ''}`}
                   />
+                  {newsErrors.summaryHi && (
+                    <p className={`${UI.errorText} mt-1`} role="alert">
+                      {newsErrors.summaryHi}
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -1374,53 +1628,58 @@ export const AdminPortalView: React.FC = () => {
                     onChange={(e) => {
                       const val = e.target.value;
                       setNewsSummaryEn(val);
-                      if (newsError) setNewsError(getNewsValidationError({ summaryEn: val }));
+                      if (newsErrors.summaryEn) {
+                        setNewsErrors((prev) => ({
+                          ...prev,
+                          summaryEn: getNewsValidationErrors({ summaryEn: val }).summaryEn,
+                        }));
+                      }
                     }}
                     placeholder="Brief news summary in English..."
-                    className={`${UI.input} w-full`}
+                    className={`${UI.input} w-full ${newsErrors.summaryEn ? 'border-[var(--mnp-error)]' : ''}`}
                   />
+                  {newsErrors.summaryEn && (
+                    <p className={`${UI.errorText} mt-1`} role="alert">
+                      {newsErrors.summaryEn}
+                    </p>
+                  )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="font-bold text-[var(--mnp-text-secondary)] block mb-1">
-                      {language === 'hi' ? 'फोटो URL (वैकल्पिक)' : 'Photo URL (Optional)'}
-                    </label>
+                <div>
+                  <MultiImageUpload
+                    values={newsPhotos}
+                    onChange={(nextPhotos) => {
+                      setNewsPhotos(nextPhotos);
+                      if (newsErrors.photos) {
+                        setNewsErrors((prev) => ({
+                          ...prev,
+                          photos: getNewsValidationErrors({ photos: nextPhotos }).photos,
+                        }));
+                      }
+                    }}
+                    label={language === 'hi' ? 'समाचार की तस्वीरें (वैकल्पिक)' : 'News Photos (Optional)'}
+                  />
+                  {newsErrors.photos && (
+                    <p className={`${UI.errorText} mt-1`} role="alert">
+                      {newsErrors.photos}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 pt-1">
+                  <label className="flex items-center gap-2 cursor-pointer select-none">
                     <input
-                      type="text"
-                      value={newsPhoto}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setNewsPhoto(val);
-                        if (!isValidMediaUrl(val) || newsError) {
-                          setNewsError(getNewsValidationError({ photo: val }));
-                        }
-                      }}
-                      placeholder="https://..."
-                      className={`${UI.input} w-full text-xs`}
+                      type="checkbox"
+                      checked={newsIsBreaking}
+                      onChange={(e) => setNewsIsBreaking(e.target.checked)}
+                      className="w-4 h-4 rounded text-[var(--mnp-primary)] focus:ring-[var(--mnp-primary)]"
                     />
-                  </div>
-                  <div className="flex items-center gap-2 pt-5">
-                    <label className="flex items-center gap-2 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={newsIsBreaking}
-                        onChange={(e) => setNewsIsBreaking(e.target.checked)}
-                        className="w-4 h-4 rounded text-[var(--mnp-primary)] focus:ring-[var(--mnp-primary)]"
-                      />
-                      <span className="font-bold text-[var(--mnp-error)] flex items-center gap-1">
-                        <span>🔥</span>
-                        <span>{language === 'hi' ? 'मुख्य/ब्रेकिंग समाचार' : 'Breaking News'}</span>
-                      </span>
-                    </label>
-                  </div>
+                    <span className="font-bold text-[var(--mnp-error)] flex items-center gap-1">
+                      <span>🔥</span>
+                      <span>{language === 'hi' ? 'मुख्य/ब्रेकिंग समाचार' : 'Breaking News'}</span>
+                    </span>
+                  </label>
                 </div>
-
-                {newsError && (
-                  <p className={UI.errorText} role="alert">
-                    {newsError}
-                  </p>
-                )}
 
                 <div className="flex justify-end gap-2 pt-2">
                   <button
@@ -1458,6 +1717,8 @@ export const AdminPortalView: React.FC = () => {
                 );
               })
               .map((item) => {
+                const primaryNewsPhoto = item.photos?.[0] || item.photo;
+                const extraNewsCount = item.photos && item.photos.length > 1 ? item.photos.length - 1 : 0;
                 return (
                   <div key={item.id} className={`${UI.card} p-3.5 space-y-2 text-xs`}>
                     <div className="flex items-start justify-between gap-2">
@@ -1473,7 +1734,7 @@ export const AdminPortalView: React.FC = () => {
                             {language === 'hi' ? item.categoryLabelHi : item.categoryLabelEn}
                           </span>
                           <span className="text-[10.5px] text-[var(--mnp-text-muted)] tabular-nums">
-                            {item.date} • {language === 'hi' ? item.timeHi : item.timeEn}
+                            {item.date} • {getNewsDisplayTime(item, language)}
                           </span>
                         </div>
 
@@ -1488,12 +1749,19 @@ export const AdminPortalView: React.FC = () => {
                         </div>
                       </div>
 
-                      {item.photo && (
-                        <img
-                          src={item.photo}
-                          alt={item.titleHi}
-                          className="w-14 h-14 rounded-[10px] object-cover shrink-0 bg-[var(--mnp-surface-muted)] border border-[var(--mnp-border)]"
-                        />
+                      {primaryNewsPhoto && (
+                        <div className="relative w-14 h-14 shrink-0">
+                          <img
+                            src={primaryNewsPhoto}
+                            alt={item.titleHi}
+                            className="w-14 h-14 rounded-[10px] object-cover bg-[var(--mnp-surface-muted)] border border-[var(--mnp-border)]"
+                          />
+                          {extraNewsCount > 0 && (
+                            <span className="absolute -bottom-1 -right-1 px-1.5 py-0.5 rounded-full bg-[var(--mnp-primary)] text-white text-[9px] font-bold shadow">
+                              +{extraNewsCount}
+                            </span>
+                          )}
+                        </div>
                       )}
                     </div>
 
@@ -1508,7 +1776,12 @@ export const AdminPortalView: React.FC = () => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => deleteNews(item.id)}
+                        onClick={() =>
+                          setPendingDelete({
+                            label: language === 'hi' ? item.titleHi : item.titleEn,
+                            onConfirm: () => deleteNews(item.id),
+                          })
+                        }
                         aria-label={t.deleteBtn}
                         className="min-h-[34px] min-w-[34px] rounded-[8px] border border-[#F5B8B8] dark:border-[#7A272D] bg-[var(--mnp-error-bg)] text-[var(--mnp-error)] flex items-center justify-center transition-colors"
                       >
@@ -1559,20 +1832,62 @@ export const AdminPortalView: React.FC = () => {
                   className={UI.input}
                 />
               </div>
-              <input
-                type="text"
-                value={noticeTitle}
-                onChange={(e) => setNoticeTitle(e.target.value)}
-                placeholder={language === 'hi' ? 'सूचना का शीर्षक...' : 'Notice headline...'}
-                className={UI.input}
-              />
-              <textarea
-                rows={3}
-                value={noticeBody}
-                onChange={(e) => setNoticeBody(e.target.value)}
-                placeholder={language === 'hi' ? 'सूचना का पूरा विवरण...' : 'Full announcement details...'}
-                className={UI.textarea}
-              />
+              <div>
+                <input
+                  type="text"
+                  value={noticeTitle}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setNoticeTitle(val);
+                    if (noticeErrors.title) {
+                      setNoticeErrors((prev) => ({
+                        ...prev,
+                        title:
+                          val.trim().length < 4
+                            ? language === 'hi'
+                              ? 'कृपया सूचना का शीर्षक (कम से कम 4 अक्षर) दर्ज करें।'
+                              : 'Please enter notice title (at least 4 characters).'
+                            : undefined,
+                      }));
+                    }
+                  }}
+                  placeholder={language === 'hi' ? 'सूचना का शीर्षक...' : 'Notice headline...'}
+                  className={`${UI.input} ${noticeErrors.title ? 'border-[var(--mnp-error)]' : ''}`}
+                />
+                {noticeErrors.title && (
+                  <p className={`${UI.errorText} mt-1`} role="alert">
+                    {noticeErrors.title}
+                  </p>
+                )}
+              </div>
+              <div>
+                <textarea
+                  rows={3}
+                  value={noticeBody}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setNoticeBody(val);
+                    if (noticeErrors.body) {
+                      setNoticeErrors((prev) => ({
+                        ...prev,
+                        body:
+                          val.trim().length < 6
+                            ? language === 'hi'
+                              ? 'कृपया सूचना का पूरा विवरण (कम से कम 6 अक्षर) दर्ज करें।'
+                              : 'Please enter notice body (at least 6 characters).'
+                            : undefined,
+                      }));
+                    }
+                  }}
+                  placeholder={language === 'hi' ? 'सूचना का पूरा विवरण...' : 'Full announcement details...'}
+                  className={`${UI.textarea} ${noticeErrors.body ? 'border-[var(--mnp-error)]' : ''}`}
+                />
+                {noticeErrors.body && (
+                  <p className={`${UI.errorText} mt-1`} role="alert">
+                    {noticeErrors.body}
+                  </p>
+                )}
+              </div>
               <label className="flex items-center gap-2 text-xs font-semibold text-[var(--mnp-text-secondary)] cursor-pointer min-h-[36px]">
                 <input
                   type="checkbox"
@@ -1582,7 +1897,6 @@ export const AdminPortalView: React.FC = () => {
                 />
                 <span>{t.broadcastPushLabel}</span>
               </label>
-              {noticeError && <p className={UI.errorText}>{noticeError}</p>}
               <div className="flex gap-2">
                 <button
                   type="button"
@@ -1608,7 +1922,12 @@ export const AdminPortalView: React.FC = () => {
                   <button
                     type="button"
                     aria-label={t.deleteBtn}
-                    onClick={() => deleteNotice(n.id)}
+                    onClick={() =>
+                      setPendingDelete({
+                        label: language === 'hi' ? n.titleHi : n.titleEn,
+                        onConfirm: () => deleteNotice(n.id),
+                      })
+                    }
                     className="min-h-[36px] min-w-[36px] rounded-[8px] text-[var(--mnp-error)] hover:bg-[var(--mnp-error-bg)] flex items-center justify-center"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -1844,21 +2163,61 @@ export const AdminPortalView: React.FC = () => {
               </button>
 
               {showAddContact && (
-                <form onSubmit={handleAddContact} className={`${UI.card} p-3.5 space-y-2`}>
-                  <input
-                    type="text"
-                    value={ctDept}
-                    onChange={(e) => setCtDept(e.target.value)}
-                    placeholder={language === 'hi' ? 'विभाग का नाम' : 'Department name'}
-                    className={UI.input}
-                  />
-                  <input
-                    type="text"
-                    value={ctOfficer}
-                    onChange={(e) => setCtOfficer(e.target.value)}
-                    placeholder={language === 'hi' ? 'अधिकारी का नाम' : 'Officer name'}
-                    className={UI.input}
-                  />
+                <form noValidate onSubmit={handleAddContact} className={`${UI.card} p-3.5 space-y-2`}>
+                  <div>
+                    <input
+                      type="text"
+                      value={ctDept}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setCtDept(val);
+                        if (contactErrors.dept) {
+                          setContactErrors((prev) => ({
+                            ...prev,
+                            dept: !val.trim()
+                              ? language === 'hi'
+                                ? 'कृपया विभाग का नाम दर्ज करें।'
+                                : 'Please enter department name.'
+                              : undefined,
+                          }));
+                        }
+                      }}
+                      placeholder={language === 'hi' ? 'विभाग का नाम' : 'Department name'}
+                      className={`${UI.input} ${contactErrors.dept ? 'border-[var(--mnp-error)]' : ''}`}
+                    />
+                    {contactErrors.dept && (
+                      <p className={`${UI.errorText} mt-1`} role="alert">
+                        {contactErrors.dept}
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <input
+                      type="text"
+                      value={ctOfficer}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setCtOfficer(val);
+                        if (contactErrors.officer) {
+                          setContactErrors((prev) => ({
+                            ...prev,
+                            officer: !val.trim()
+                              ? language === 'hi'
+                                ? 'कृपया अधिकारी का नाम दर्ज करें।'
+                                : 'Please enter officer name.'
+                              : undefined,
+                          }));
+                        }
+                      }}
+                      placeholder={language === 'hi' ? 'अधिकारी का नाम' : 'Officer name'}
+                      className={`${UI.input} ${contactErrors.officer ? 'border-[var(--mnp-error)]' : ''}`}
+                    />
+                    {contactErrors.officer && (
+                      <p className={`${UI.errorText} mt-1`} role="alert">
+                        {contactErrors.officer}
+                      </p>
+                    )}
+                  </div>
                   <div className="grid grid-cols-2 gap-2">
                     <input
                       type="text"
@@ -1867,13 +2226,33 @@ export const AdminPortalView: React.FC = () => {
                       placeholder={language === 'hi' ? 'पदनाम' : 'Designation'}
                       className={UI.input}
                     />
-                    <input
-                      type="text"
-                      value={ctPhone}
-                      onChange={(e) => setCtPhone(e.target.value)}
-                      placeholder="07674-000399"
-                      className={UI.input}
-                    />
+                    <div>
+                      <input
+                        type="text"
+                        value={ctPhone}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setCtPhone(val);
+                          if (contactErrors.phone) {
+                            setContactErrors((prev) => ({
+                              ...prev,
+                              phone: !val.trim()
+                                ? language === 'hi'
+                                  ? 'कृपया संपर्क नंबर दर्ज करें।'
+                                  : 'Please enter phone number.'
+                                : undefined,
+                            }));
+                          }
+                        }}
+                        placeholder="07674-000399"
+                        className={`${UI.input} ${contactErrors.phone ? 'border-[var(--mnp-error)]' : ''}`}
+                      />
+                      {contactErrors.phone && (
+                        <p className={`${UI.errorText} mt-1`} role="alert">
+                          {contactErrors.phone}
+                        </p>
+                      )}
+                    </div>
                   </div>
                   <button type="submit" className={`${UI.btnSuccess} w-full text-xs`}>
                     {t.saveChangesBtn}
@@ -1908,7 +2287,13 @@ export const AdminPortalView: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          onClick={() => deleteContact(ct.id)}
+                          aria-label={t.deleteBtn}
+                          onClick={() =>
+                            setPendingDelete({
+                              label: language === 'hi' ? ct.departmentHi : ct.departmentEn,
+                              onConfirm: () => deleteContact(ct.id),
+                            })
+                          }
                           className="min-h-[36px] min-w-[36px] rounded-[8px] hover:bg-[var(--mnp-error-bg)] flex items-center justify-center text-[var(--mnp-error)]"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -2205,6 +2590,67 @@ export const AdminPortalView: React.FC = () => {
           </div>
         );
       })()}
+
+      {/* Global Delete Confirmation Modal */}
+      {pendingDelete && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-delete-confirm-title"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setPendingDelete(null)}
+        >
+          <div
+            className={`${UI.card} w-full max-w-sm p-5 space-y-4 shadow-2xl border border-[var(--mnp-border-strong)]`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-full bg-[var(--mnp-error-bg)] text-[var(--mnp-error)] flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <h3
+                  id="admin-delete-confirm-title"
+                  className="text-sm font-bold text-[var(--mnp-text)]"
+                >
+                  {language === 'hi' ? 'हटाने की पुष्टि करें' : 'Confirm Delete'}
+                </h3>
+                <p className="text-xs text-[var(--mnp-text-secondary)] leading-relaxed">
+                  {language === 'hi'
+                    ? 'क्या आप वाकई इस रिकॉर्ड को हटाना चाहते हैं?'
+                    : 'Are you sure you want to delete this item?'}
+                </p>
+                {pendingDelete.label && (
+                  <p className="text-xs font-bold text-[var(--mnp-text)] truncate pt-0.5">
+                    "{pendingDelete.label}"
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingDelete(null)}
+                className="min-h-[40px] px-4 rounded-[10px] border border-[var(--mnp-border-strong)] text-xs font-bold text-[var(--mnp-text-secondary)] hover:bg-[var(--mnp-surface-muted)]"
+              >
+                {language === 'hi' ? 'रद्द करें' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const action = pendingDelete.onConfirm;
+                  setPendingDelete(null);
+                  action();
+                }}
+                className="min-h-[40px] px-4 rounded-[10px] bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-xs"
+              >
+                {language === 'hi' ? 'पुष्टि करें' : 'Confirm'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

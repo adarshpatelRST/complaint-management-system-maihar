@@ -11,7 +11,7 @@ publicRoutes.get('/bootstrap', async (_req, res) => {
   const [wards, categories, notices, templeFeed] = await Promise.all([
     query(`SELECT id, name_hi AS "nameHi", name_en AS "nameEn", center_lat AS lat, center_lng AS lng FROM wards WHERE active = TRUE ORDER BY id`),
     query(`SELECT id, sla_hours AS "slaHours", label_hi AS "labelHi", label_en AS "labelEn", dept_hi AS "deptHi", dept_en AS "deptEn" FROM complaint_categories WHERE active = TRUE`),
-    query(`SELECT id, title_hi AS "titleHi", title_en AS "titleEn", body_hi AS "bodyHi", body_en AS "bodyEn", notice_date::text AS date, department_hi AS "departmentHi", department_en AS "departmentEn", type FROM notices ORDER BY notice_date DESC LIMIT 20`),
+    query(`SELECT id, title_hi AS "titleHi", title_en AS "titleEn", body_hi AS "bodyHi", body_en AS "bodyEn", notice_date::text AS date, department_hi AS "departmentHi", department_en AS "departmentEn", type, created_at AS "createdAt" FROM notices ORDER BY created_at DESC LIMIT 20`),
     query(`SELECT crowd_level AS "crowdLevel", wait_time_minutes AS "waitTimeMinutes", ropeway_status AS "ropewayStatus", ropeway_note_hi AS "ropewayNoteHi", ropeway_note_en AS "ropewayNoteEn", stairs_note_hi AS "stairsNoteHi", stairs_note_en AS "stairsNoteEn", aarti_timings_json AS "aartiTimings", facilities_json AS facilities, updated_at AS "updatedAt" FROM temple_live_feed WHERE id = 1`),
   ]);
 
@@ -34,10 +34,12 @@ publicRoutes.get('/works', async (req, res) => {
            budget,
            CASE WHEN key_metric_value IS NOT NULL THEN json_build_object('value', key_metric_value, 'labelHi', key_metric_label_hi, 'labelEn', key_metric_label_en) ELSE NULL END AS "keyMetric",
            photo_before_url AS "photoBefore", photo_after_url AS "photoAfter", photo_url AS photo,
-           status_badge_hi AS "statusBadgeHi", status_badge_en AS "statusBadgeEn"
+           photos_json AS photos,
+           status_badge_hi AS "statusBadgeHi", status_badge_en AS "statusBadgeEn",
+           created_at AS "createdAt"
     FROM municipal_works
     ${category ? 'WHERE category = $1' : ''}
-    ORDER BY sort_order ASC, created_at DESC`;
+    ORDER BY created_at DESC`;
   const result = await query(sql, category ? [category] : []);
   res.json({ works: result.rows });
 });
@@ -52,10 +54,13 @@ publicRoutes.get('/news', async (req, res) => {
            summary_hi AS "summaryHi", summary_en AS "summaryEn",
            content_hi AS "contentHi", content_en AS "contentEn",
            source_dept_hi AS "sourceDeptHi", source_dept_en AS "sourceDeptEn",
-           photo_url AS photo
+           photo_url AS photo,
+           photos_json AS photos,
+           created_at AS "createdAt",
+           updated_at AS "updatedAt"
     FROM news_articles
     ${category ? 'WHERE category = $1' : ''}
-    ORDER BY is_breaking DESC, published_date DESC, created_at DESC`;
+    ORDER BY created_at DESC`;
   const result = await query(sql, category ? [category] : []);
   res.json({ news: result.rows });
 });

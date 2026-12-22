@@ -126,6 +126,33 @@ function buildInitialState(): PersistedState {
   };
 }
 
+function getCreatedTimestamp(item: { id?: string; createdAt?: string }): number | null {
+  if (item.createdAt) {
+    const ms = Date.parse(item.createdAt);
+    if (!Number.isNaN(ms)) return ms;
+  }
+  const match = item.id?.match(/^(?:NEWS|ACH|NOT|nt|emp|ct)-(\d{10,})$/);
+  if (match) {
+    const ms = Number(match[1]);
+    if (Number.isFinite(ms)) return ms;
+  }
+  return null;
+}
+
+function sortByCreatedDesc<T extends { id?: string; createdAt?: string }>(items: T[]): T[] {
+  return items
+    .map((item, idx) => ({ item, idx, ts: getCreatedTimestamp(item) }))
+    .sort((a, b) => {
+      if (a.ts !== null && b.ts !== null && a.ts !== b.ts) {
+        return b.ts - a.ts;
+      }
+      if (a.ts !== null && b.ts === null) return -1;
+      if (a.ts === null && b.ts !== null) return 1;
+      return a.idx - b.idx;
+    })
+    .map((entry) => entry.item);
+}
+
 function loadState(): PersistedState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
@@ -374,8 +401,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ]);
       setState((prev) => ({
         ...prev,
-        complaints: compRes?.complaints ?? prev.complaints,
-        employees: empRes?.employees?.length ? empRes.employees : prev.employees,
+        complaints: compRes?.complaints ? sortByCreatedDesc(compRes.complaints) : prev.complaints,
+        employees: empRes?.employees?.length ? sortByCreatedDesc(empRes.employees) : prev.employees,
         waterTankerBookings: tankerRes?.bookings ?? prev.waterTankerBookings,
         jcbBookings: jcbRes?.bookings ?? prev.jcbBookings,
       }));
@@ -398,10 +425,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const news = newsRes.status === 'fulfilled' ? newsRes.value : null;
       setState((prev) => ({
         ...prev,
-        notices: boot?.notices?.length ? boot.notices : prev.notices,
+        notices: boot?.notices?.length ? sortByCreatedDesc(boot.notices) : prev.notices,
         templeFeed: boot?.templeFeed ? boot.templeFeed : prev.templeFeed,
-        achievements: works?.works?.length ? works.works : prev.achievements,
-        news: news?.news?.length ? news.news : prev.news,
+        achievements: works?.works?.length ? sortByCreatedDesc(works.works) : prev.achievements,
+        news: news?.news?.length ? sortByCreatedDesc(news.news) : prev.news,
       }));
     });
 
@@ -1245,9 +1272,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // --- Admin Management & Real-Time Feed Updaters ---
   const addEmployee: AppContextValue['addEmployee'] = (emp) => {
     const tempId = `emp-${Date.now()}`;
+    const createdAt = emp.createdAt || new Date().toISOString();
     const newEmp: Employee = {
       ...emp,
       id: tempId,
+      createdAt,
     };
     setState((prev) => ({
       ...prev,
@@ -1260,7 +1289,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (res.employee) {
             setState((prev) => ({
               ...prev,
-              employees: prev.employees.map((e) => (e.id === tempId ? res.employee : e)),
+              employees: sortByCreatedDesc(
+                prev.employees.map((e) =>
+                  e.id === tempId ? { createdAt, ...res.employee } : e
+                )
+              ),
             }));
           }
           showToast(
@@ -1358,10 +1391,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const newNotice: Notice = {
       ...notice,
       id: tempId,
+      createdAt: notice.createdAt || new Date().toISOString(),
     };
     setState((prev) => ({
       ...prev,
-      notices: [newNotice, ...prev.notices],
+      notices: sortByCreatedDesc([newNotice, ...prev.notices]),
     }));
     if (broadcastPush) {
       pushNotification(
@@ -1497,17 +1531,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   };
 
+  const uploadImageList = async (
+    urls: string[] | undefined,
+    folder: 'works' | 'news',
+    prefix: string
+  ): Promise<string[] | undefined> => {
+    if (!urls) return undefined;
+    return Promise.all(
+      urls.map((img, idx) =>
+        img?.startsWith('data:')
+          ? apiClient.uploadDataUrlToPostgres(img, folder, `${prefix}-${idx + 1}.jpg`)
+          : Promise.resolve(img)
+      )
+    );
+  };
+
   const addAchievement: AppContextValue['addAchievement'] = (item) => {
     const newId = `ACH-${Date.now()}`;
-    const newWork: AchievementItem = { id: newId, ...item };
+    const createdAt = item.createdAt || new Date().toISOString();
+    const newWork: AchievementItem = { id: newId, createdAt, ...item };
     setState((prev) => ({
       ...prev,
-      achievements: [newWork, ...prev.achievements],
+      achievements: sortByCreatedDesc([newWork, ...prev.achievements]),
     }));
     if (isLiveApiEnabled() && getTokens()) {
       void (async () => {
         try {
-          const [photo, photoBefore, photoAfter] = await Promise.all([
+          const [uploadedPhotos, uploadedMain, uploadedBefore, uploadedAfter] = await Promise.all([
+            uploadImageList(item.photos, 'works', newId),
             item.photo?.startsWith('data:')
               ? apiClient.uploadDataUrlToPostgres(item.photo, 'works', `${newId}-main.jpg`)
               : Promise.resolve(item.photo),
@@ -1518,13 +1569,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ? apiClient.uploadDataUrlToPostgres(item.photoAfter, 'works', `${newId}-after.jpg`)
               : Promise.resolve(item.photoAfter),
           ]);
-          const payload = { ...item, photo, photoBefore, photoAfter };
+          const photo = uploadedMain || uploadedPhotos?.[0];
+          const photoBefore = uploadedBefore || (uploadedPhotos && uploadedPhotos.length > 1 ? uploadedPhotos[0] : undefined);
+          const photoAfter = uploadedAfter || (uploadedPhotos && uploadedPhotos.length > 1 ? uploadedPhotos[1] : undefined);
+          const payload = { ...item, photos: uploadedPhotos, photo, photoBefore, photoAfter };
           const res = await apiClient.addWork(payload);
           if (res.id) {
             setState((prev) => ({
               ...prev,
-              achievements: prev.achievements.map((a) =>
-                a.id === newId ? { id: res.id, ...payload } : a
+              achievements: sortByCreatedDesc(
+                prev.achievements.map((a) =>
+                  a.id === newId ? { id: res.id, createdAt, ...payload } : a
+                )
               ),
             }));
           }
@@ -1562,7 +1618,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (isLiveApiEnabled() && getTokens()) {
       void (async () => {
         try {
-          const [photo, photoBefore, photoAfter] = await Promise.all([
+          const [uploadedPhotos, photo, photoBefore, photoAfter] = await Promise.all([
+            uploadImageList(patch.photos, 'works', id),
             patch.photo?.startsWith('data:')
               ? apiClient.uploadDataUrlToPostgres(patch.photo, 'works', `${id}-main.jpg`)
               : Promise.resolve(patch.photo),
@@ -1573,9 +1630,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ? apiClient.uploadDataUrlToPostgres(patch.photoAfter, 'works', `${id}-after.jpg`)
               : Promise.resolve(patch.photoAfter),
           ]);
+          const resolvedMain = photo ?? uploadedPhotos?.[0];
           const nextPatch = {
             ...patch,
-            ...(photo !== undefined ? { photo } : {}),
+            ...(uploadedPhotos !== undefined ? { photos: uploadedPhotos } : {}),
+            ...(resolvedMain !== undefined ? { photo: resolvedMain } : {}),
             ...(photoBefore !== undefined ? { photoBefore } : {}),
             ...(photoAfter !== undefined ? { photoAfter } : {}),
           };
@@ -1597,7 +1656,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
           const fresh = await apiClient.getMunicipalWorks().catch(() => null);
           if (fresh?.works) {
-            setState((prev) => ({ ...prev, achievements: fresh.works }));
+            setState((prev) => ({ ...prev, achievements: sortByCreatedDesc(fresh.works) }));
           }
         }
       })();
@@ -1633,7 +1692,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
           const fresh = await apiClient.getMunicipalWorks().catch(() => null);
           if (fresh?.works) {
-            setState((prev) => ({ ...prev, achievements: fresh.works }));
+            setState((prev) => ({ ...prev, achievements: sortByCreatedDesc(fresh.works) }));
           }
         });
       return;
@@ -1647,23 +1706,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addNews: AppContextValue['addNews'] = (item) => {
     const newId = `NEWS-${Date.now()}`;
-    const newNews: NewsItem = { id: newId, ...item };
+    const createdAt = item.createdAt || new Date().toISOString();
+    const newNews: NewsItem = { id: newId, createdAt, ...item };
     setState((prev) => ({
       ...prev,
-      news: [newNews, ...prev.news],
+      news: sortByCreatedDesc([newNews, ...prev.news]),
     }));
     if (isLiveApiEnabled() && getTokens()) {
       void (async () => {
         try {
-          const photo = item.photo?.startsWith('data:')
-            ? await apiClient.uploadDataUrlToPostgres(item.photo, 'news', `${newId}.jpg`)
-            : item.photo;
-          const payload = { ...item, photo };
+          const [uploadedPhotos, uploadedMain] = await Promise.all([
+            uploadImageList(item.photos, 'news', newId),
+            item.photo?.startsWith('data:')
+              ? apiClient.uploadDataUrlToPostgres(item.photo, 'news', `${newId}.jpg`)
+              : Promise.resolve(item.photo),
+          ]);
+          const photo = uploadedMain || uploadedPhotos?.[0];
+          const payload = { ...item, photos: uploadedPhotos, photo };
           const res = await apiClient.addNews(payload);
           if (res.id) {
             setState((prev) => ({
               ...prev,
-              news: prev.news.map((n) => (n.id === newId ? { id: res.id, ...payload } : n)),
+              news: sortByCreatedDesc(
+                prev.news.map((n) =>
+                  n.id === newId ? { id: res.id, createdAt, ...payload } : n
+                )
+              ),
             }));
           }
           showToast(
@@ -1700,12 +1768,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (isLiveApiEnabled() && getTokens()) {
       void (async () => {
         try {
-          const photo = patch.photo?.startsWith('data:')
-            ? await apiClient.uploadDataUrlToPostgres(patch.photo, 'news', `${id}.jpg`)
-            : patch.photo;
+          const [uploadedPhotos, photo] = await Promise.all([
+            uploadImageList(patch.photos, 'news', id),
+            patch.photo?.startsWith('data:')
+              ? apiClient.uploadDataUrlToPostgres(patch.photo, 'news', `${id}.jpg`)
+              : Promise.resolve(patch.photo),
+          ]);
+          const resolvedPhoto = photo ?? uploadedPhotos?.[0];
           const nextPatch = {
             ...patch,
-            ...(photo !== undefined ? { photo } : {}),
+            ...(uploadedPhotos !== undefined ? { photos: uploadedPhotos } : {}),
+            ...(resolvedPhoto !== undefined ? { photo: resolvedPhoto } : {}),
           };
           await apiClient.updateNews(id, nextPatch);
           setState((prev) => ({
@@ -1725,7 +1798,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
           const fresh = await apiClient.getCityNews().catch(() => null);
           if (fresh?.news) {
-            setState((prev) => ({ ...prev, news: fresh.news }));
+            setState((prev) => ({ ...prev, news: sortByCreatedDesc(fresh.news) }));
           }
         }
       })();
@@ -1761,7 +1834,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
           const fresh = await apiClient.getCityNews().catch(() => null);
           if (fresh?.news) {
-            setState((prev) => ({ ...prev, news: fresh.news }));
+            setState((prev) => ({ ...prev, news: sortByCreatedDesc(fresh.news) }));
           }
         });
       return;
