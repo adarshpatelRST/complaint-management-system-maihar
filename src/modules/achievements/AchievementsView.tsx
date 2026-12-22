@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Award,
   Calendar,
@@ -62,6 +62,30 @@ function getProjectPhotoTabs(itemId: string, isHi: boolean) {
   }
 }
 
+function parseBudgetToCrores(raw?: string): { crores: number; hasPlus: boolean } {
+  if (!raw) return { crores: 0, hasPlus: false };
+  const cleaned = raw.replace(/,/g, '').trim();
+  const match = cleaned.match(/(\d+(?:\.\d+)?)/);
+  if (!match) return { crores: 0, hasPlus: false };
+  const val = Number(match[1]);
+  if (!Number.isFinite(val)) return { crores: 0, hasPlus: false };
+
+  const hasPlus = cleaned.includes('+');
+  if (/करोड़|crore|\bcr\b/i.test(cleaned)) {
+    return { crores: val, hasPlus };
+  }
+  if (/लाख|lakh|lac|\bl\b/i.test(cleaned)) {
+    return { crores: val / 100, hasPlus };
+  }
+  if (/हजार|thousand|\bk\b/i.test(cleaned)) {
+    return { crores: val / 10000, hasPlus };
+  }
+  if (val >= 10000) {
+    return { crores: val / 10000000, hasPlus };
+  }
+  return { crores: val / 100, hasPlus };
+}
+
 type CategoryFilter = 'all' | 'roads' | 'sanitation' | 'water' | 'pilgrim' | 'beautification' | 'energy';
 
 export const AchievementsView: React.FC = () => {
@@ -73,6 +97,80 @@ export const AchievementsView: React.FC = () => {
   const [previewImage, setPreviewImage] = useState<{ url: string; title: string } | null>(null);
 
   const isHi = language === 'hi';
+
+  const summary = useMemo(() => {
+    let totalCrores = 0;
+    let hasPlus = false;
+    let completedCount = 0;
+    let ongoingCount = 0;
+    const distinctWards = new Set<number>();
+    let hasCitywideWork = false;
+    const years: number[] = [];
+
+    for (const item of achievements) {
+      const parsed = parseBudgetToCrores(item.budget);
+      totalCrores += parsed.crores;
+      if (parsed.hasPlus) hasPlus = true;
+
+      const statusText = `${item.statusBadgeEn || ''} ${item.statusBadgeHi || ''}`.toLowerCase();
+      if (statusText.includes('complete') || statusText.includes('पूर्ण')) {
+        completedCount += 1;
+      } else {
+        ongoingCount += 1;
+      }
+
+      if (typeof item.ward === 'number' && Number.isFinite(item.ward)) {
+        distinctWards.add(item.ward);
+      } else {
+        hasCitywideWork = true;
+      }
+
+      const yearMatches = (item.completionDate || '').match(/\b20\d{2}\b/g);
+      if (yearMatches) {
+        for (const ym of yearMatches) {
+          years.push(Number(ym));
+        }
+      }
+    }
+
+    const plusSuffix = hasPlus ? '+' : '';
+    let formattedBudget = '₹ 0';
+    if (totalCrores >= 1) {
+      formattedBudget = isHi
+        ? `₹ ${totalCrores.toFixed(2)}${plusSuffix} करोड़`
+        : `₹ ${totalCrores.toFixed(2)}${plusSuffix} Cr`;
+    } else if (totalCrores > 0) {
+      const lakhs = totalCrores * 100;
+      formattedBudget = isHi
+        ? `₹ ${lakhs.toFixed(2)}${plusSuffix} लाख`
+        : `₹ ${lakhs.toFixed(2)}${plusSuffix} Lakh`;
+    }
+
+    const minYear = years.length ? Math.min(...years) : new Date().getFullYear();
+    const maxYear = years.length ? Math.max(...years) : new Date().getFullYear();
+    const yearSpan = minYear === maxYear ? `${minYear}` : `${minYear} – ${maxYear}`;
+
+    const wardSummaryValue =
+      achievements.length === 0
+        ? '0'
+        : hasCitywideWork && distinctWards.size === 0
+          ? isHi
+            ? 'समस्त वार्ड'
+            : 'All Wards'
+          : isHi
+            ? `${distinctWards.size} वार्ड${hasCitywideWork ? ' +' : ''}`
+            : `${distinctWards.size} Ward${distinctWards.size === 1 ? '' : 's'}${hasCitywideWork ? ' +' : ''}`;
+
+    return {
+      totalCount: achievements.length,
+      formattedBudget,
+      completedCount,
+      ongoingCount,
+      wardSummaryValue,
+      hasCitywideWork,
+      yearSpan,
+    };
+  }, [achievements, isHi]);
 
   const filterOptions: { id: CategoryFilter; label: string }[] = [
     { id: 'all', label: isHi ? 'सभी कार्य' : 'All Works' },
@@ -124,32 +222,49 @@ export const AchievementsView: React.FC = () => {
             <TrendingUp className="w-4 h-4 text-emerald-600" />
             <span>{isHi ? 'प्रमुख विकास कार्य एक नज़र में' : 'Major Development Works at a Glance'}</span>
           </div>
-          <span className="text-[10px] text-muted font-medium">2024 – 2026</span>
+          <span className="text-[10px] text-muted font-medium tabular-nums">{summary.yearSpan}</span>
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-center">
           <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50">
-            <div className="text-base font-black text-emerald-700 dark:text-emerald-300">13 विकास कार्य</div>
+            <div className="text-base font-black text-emerald-700 dark:text-emerald-300 tabular-nums">
+              {summary.totalCount}{' '}
+              {isHi ? 'विकास कार्य' : summary.totalCount === 1 ? 'Work' : 'Works'}
+            </div>
             <div className="text-[10px] text-emerald-800 dark:text-emerald-400 font-medium">
-              {isHi ? 'स्वीकृत व पूर्ण परियोजनाएँ' : 'Sanctioned & Completed'}
+              {isHi ? 'कुल दर्ज परियोजनाएँ' : 'Total Listed Projects'}
             </div>
           </div>
           <div className="p-2 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/50">
-            <div className="text-base font-black text-blue-700 dark:text-blue-300">₹ 44.00+ Cr</div>
+            <div className="text-base font-black text-blue-700 dark:text-blue-300 tabular-nums">
+              {summary.formattedBudget}
+            </div>
             <div className="text-[10px] text-blue-800 dark:text-blue-400 font-medium">
-              {isHi ? 'कुल स्वीकृत विकास बजट' : 'Total Development Budget'}
+              {isHi ? 'कुल विकास बजट' : 'Total Development Budget'}
             </div>
           </div>
           <div className="p-2 rounded-lg bg-cyan-50 dark:bg-cyan-950/40 border border-cyan-200 dark:border-cyan-800/50">
-            <div className="text-base font-black text-cyan-700 dark:text-cyan-300">800 सीट्स</div>
-            <div className="text-[10px] text-cyan-800 dark:text-cyan-400 font-medium">
-              {isHi ? 'आधुनिक नगर ऑडिटोरियम' : 'Modern City Auditorium'}
+            <div className="text-base font-black text-cyan-700 dark:text-cyan-300 tabular-nums">
+              {summary.completedCount} {isHi ? 'पूर्ण कार्य' : 'Completed'}
+            </div>
+            <div className="text-[10px] text-cyan-800 dark:text-cyan-400 font-medium tabular-nums">
+              {isHi
+                ? `${summary.ongoingCount} प्रगतिरत / स्वीकृत`
+                : `${summary.ongoingCount} In Progress / Sanctioned`}
             </div>
           </div>
           <div className="p-2 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/50">
-            <div className="text-base font-black text-amber-700 dark:text-amber-300">19,000+</div>
+            <div className="text-base font-black text-amber-700 dark:text-amber-300 tabular-nums">
+              {summary.wardSummaryValue}
+            </div>
             <div className="text-[10px] text-amber-800 dark:text-amber-400 font-medium">
-              {isHi ? 'जनकल्याण योजना हितग्राही' : 'Welfare Beneficiaries'}
+              {summary.hasCitywideWork
+                ? isHi
+                  ? 'वार्ड व नगर-स्तरीय कार्य'
+                  : 'Wards & Citywide Works'
+                : isHi
+                  ? 'विकास कार्यों से आच्छादित'
+                  : 'Wards Covered'}
             </div>
           </div>
         </div>
