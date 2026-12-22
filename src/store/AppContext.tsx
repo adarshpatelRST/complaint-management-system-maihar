@@ -298,7 +298,7 @@ interface AppContextValue extends PersistedState {
     lng?: number;
     description?: string;
     beforePhoto?: string;
-  }) => Complaint;
+  }) => Promise<Complaint>;
   assignComplaint: (complaintId: string, staffId: string, note?: string, assignedBy?: string) => void;
   addOfficerDirective: (complaintId: string, note: string, byLabel: string) => void;
   startComplaintWork: (complaintId: string, staffName: string) => void;
@@ -856,16 +856,68 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   };
 
-  const createComplaint: AppContextValue['createComplaint'] = (input) => {
+  const createComplaint: AppContextValue['createComplaint'] = async (input) => {
+    const isAppIssue = input.category === 'app_issue';
+
+    if (isLiveApiEnabled() && getTokens()) {
+      try {
+        const tempPrefix = `MHR-${new Date().getFullYear()}-${Date.now()}`;
+        const uploadedPhoto = input.beforePhoto
+          ? await apiClient.uploadDataUrlToPostgres(
+              input.beforePhoto,
+              'complaints',
+              `${tempPrefix}-before.jpg`
+            )
+          : undefined;
+        const res = await apiClient.createComplaint({
+          category: input.category,
+          ward: input.ward,
+          landmark: input.landmark.trim(),
+          lat: input.lat ?? 24.2636,
+          lng: input.lng ?? 80.7586,
+          description: input.description?.trim() || undefined,
+          beforePhoto: uploadedPhoto,
+        });
+        const created: Complaint = {
+          ...res.complaint,
+          beforePhoto: input.beforePhoto || res.complaint.beforePhoto,
+        };
+        setState((prev) => ({
+          ...prev,
+          complaints: [created, ...prev.complaints.filter((c) => c.id !== created.id)],
+        }));
+        pushNotification(
+          isAppIssue ? `ऐप समस्या ${created.id} दर्ज हुई` : `शिकायत ${created.id} दर्ज हुई`,
+          isAppIssue ? `App Issue ${created.id} Reported` : `Complaint ${created.id} Registered`,
+          isAppIssue
+            ? `आपकी ऐप संबंधी शिकायत सीधे नगर पालिका IT व्यवस्थापक (Admin) को प्रेषित कर दी गई है।`
+            : `आपकी शिकायत वार्ड ${created.ward} हेतु सफलतापूर्वक दर्ज की गई है।`,
+          isAppIssue
+            ? `Your app issue has been routed directly to the Municipal Admin.`
+            : `Your grievance for Ward ${created.ward} has been logged.`,
+          'SMS',
+          created.id,
+          state.citizen.mobile
+        );
+        return created;
+      } catch (err) {
+        showToast(
+          state.language === 'hi' ? 'सर्वर पर शिकायत सिंक विफल' : 'Complaint Submission Failed',
+          err instanceof Error ? err.message : undefined,
+          'Info'
+        );
+        throw err;
+      }
+    }
+
     const nextNum =
       state.complaints.reduce((max, c) => {
         const match = c.id.match(/(\d+)$/);
         const n = match ? parseInt(match[1], 10) : 0;
         return Math.max(max, n);
       }, 0) + 1;
-    const id = `MHR-2026-${String(nextNum).padStart(4, '0')}`;
+    const id = `MHR-${new Date().getFullYear()}-${String(nextNum).padStart(4, '0')}`;
     const now = new Date().toISOString();
-    const isAppIssue = input.category === 'app_issue';
     const assignedAdmin = isAppIssue ? 'emp-admin-1' : undefined;
     const initialStatus: ComplaintStatus = isAppIssue ? 'Assigned' : 'Registered';
     const newComplaint: Complaint = {
@@ -914,40 +966,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       id,
       state.citizen.mobile
     );
-    if (isLiveApiEnabled() && getTokens()) {
-      void (async () => {
-        try {
-          const uploadedPhoto = input.beforePhoto
-            ? await apiClient.uploadDataUrlToPostgres(
-                input.beforePhoto,
-                'complaints',
-                `${id}-before.jpg`
-              )
-            : undefined;
-          const res = await apiClient.createComplaint({
-            category: input.category,
-            ward: input.ward,
-            landmark: input.landmark.trim(),
-            lat: input.lat ?? 24.2636,
-            lng: input.lng ?? 80.7586,
-            description: input.description?.trim() || undefined,
-            beforePhoto: uploadedPhoto,
-          });
-          if (res.complaint) {
-            setState((prev) => ({
-              ...prev,
-              complaints: prev.complaints.map((c) => (c.id === id ? res.complaint : c)),
-            }));
-          }
-        } catch (err) {
-          showToast(
-            state.language === 'hi' ? 'सर्वर पर शिकायत सिंक विफल' : 'Server Sync Failed',
-            err instanceof Error ? err.message : undefined,
-            'Info'
-          );
-        }
-      })();
-    }
     return newComplaint;
   };
 
