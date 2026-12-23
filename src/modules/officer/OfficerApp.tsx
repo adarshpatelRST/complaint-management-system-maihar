@@ -11,6 +11,7 @@ import {
 import { CATEGORIES } from '../../constants';
 import { CAN_SWITCH_PORTAL } from '../../config/appFlavor';
 import { TopBar } from '../../components/TopBar';
+import { PullToRefreshContainer } from '../../components/PullToRefreshContainer';
 import { apiClient, isLiveApiEnabled } from '../../services/apiClient';
 // import { isNativeApp } from '../../utils/nativeBridge';
 import { UI } from '../../theme/tokens';
@@ -29,6 +30,7 @@ export const OfficerApp: React.FC = () => {
     setAuthenticatedEmployee,
     logoutEmployee,
     setAppMode,
+    refreshAppData,
     language,
     t,
   } = useApp();
@@ -142,7 +144,11 @@ export const OfficerApp: React.FC = () => {
         </div>
       )}
 
-      <main className="flex-1 overflow-y-auto phone-scroll bg-[var(--mnp-bg)] flex flex-col">
+      <PullToRefreshContainer
+        onRefresh={() => refreshAppData()}
+        language={language}
+        className="flex-1 overflow-y-auto phone-scroll bg-[var(--mnp-bg)] flex flex-col"
+      >
         {!isAuthenticated ? (
           <div className="p-4 lg:p-8 max-w-md mx-auto w-full my-auto space-y-4">
             {/* Employee & Officer Sign-In Card */}
@@ -232,7 +238,7 @@ export const OfficerApp: React.FC = () => {
         ) : (
           <AdminPortalView />
         )}
-      </main>
+      </PullToRefreshContainer>
     </div>
     </OfficerBackProvider>
   );

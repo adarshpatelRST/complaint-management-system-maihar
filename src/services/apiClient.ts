@@ -163,6 +163,7 @@ async function amplifyRpc<T>(fnName: string, body: Record<string, unknown> = {})
       method: 'POST',
       headers,
       body: JSON.stringify(body),
+      cache: 'no-store',
     });
   } catch (err) {
     const rawMsg = err instanceof Error ? err.message : String(err);
@@ -221,7 +222,7 @@ async function apiRequest<T>(
     headers.set('Authorization', `Bearer ${tokens.accessToken}`);
   }
 
-  const res = await fetch(`${base}${path}`, { ...options, headers });
+  const res = await fetch(`${base}${path}`, { cache: 'no-store', ...options, headers });
 
   if (res.status === 401 && retryOn401 && tokens?.refreshToken) {
     const refreshRes = await fetch(`${base}/auth/refresh`, {

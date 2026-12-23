@@ -5,6 +5,7 @@ import { CitizenDesktopSidebar } from './components/CitizenDesktopSidebar';
 import { NotificationToast } from './components/NotificationToast';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PhoneShell } from './components/PhoneShell';
+import { PullToRefreshContainer } from './components/PullToRefreshContainer';
 import { TopBar } from './components/TopBar';
 import { BillsView } from './modules/bills/BillsView';
 import { ComplaintDetail } from './modules/complaints/ComplaintDetail';
@@ -59,7 +60,7 @@ type GuestView = 'front' | 'login' | 'register' | FrontPublicScreen;
 const TAB_SCREENS: CitizenTab[] = ['home', 'report', 'services', 'nearby', 'profile'];
 
 const CitizenShell: React.FC = () => {
-  const { citizen, t, showToast } = useApp();
+  const { citizen, language, refreshAppData, t, showToast } = useApp();
   const [guestView, setGuestView] = useState<GuestView>('front');
   const [screen, setScreen] = useState<CitizenScreen>('home');
   const [previousScreen, setPreviousScreen] = useState<CitizenScreen>('home');
@@ -146,7 +147,11 @@ const CitizenShell: React.FC = () => {
     return (
       <div className="flex-1 flex flex-col min-h-0">
         <TopBar title={guestTitleMap[guestView]} onBack={() => setGuestView('front')} />
-        <main className="flex-1 overflow-y-auto phone-scroll safe-bottom bg-[var(--mnp-bg)]">
+        <PullToRefreshContainer
+          onRefresh={() => refreshAppData()}
+          language={language}
+          className="flex-1 overflow-y-auto phone-scroll safe-bottom bg-[var(--mnp-bg)]"
+        >
           <Suspense fallback={<LazyFallback />}>
             {guestView === 'garbage' && <GarbageVanView />}
             {guestView === 'temple' && <TempleView />}
@@ -160,7 +165,7 @@ const CitizenShell: React.FC = () => {
               guestView === 'terms' ||
               guestView === 'privacy') && <InfoPagesView page={guestView} />}
           </Suspense>
-        </main>
+        </PullToRefreshContainer>
       </div>
     );
   }
@@ -287,7 +292,11 @@ const CitizenShell: React.FC = () => {
           }}
         />
 
-        <main className="flex-1 overflow-y-auto phone-scroll bg-[var(--mnp-bg)]">
+        <PullToRefreshContainer
+          onRefresh={() => refreshAppData()}
+          language={language}
+          className="flex-1 overflow-y-auto phone-scroll bg-[var(--mnp-bg)]"
+        >
           <Suspense fallback={<LazyFallback />}>
             {screen === 'home' && (
               <HomeView
@@ -361,7 +370,7 @@ const CitizenShell: React.FC = () => {
             {screen === 'tanker_booking' && <WaterTankerBookingView onBack={handleBack} />}
             {screen === 'jcb_booking' && <JcbBookingView onBack={handleBack} />}
           </Suspense>
-        </main>
+        </PullToRefreshContainer>
       </div>
 
       <BottomNav

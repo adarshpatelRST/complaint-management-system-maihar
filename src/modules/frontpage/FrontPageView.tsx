@@ -28,6 +28,7 @@ import heritageGardenImg from '../../assets/images/maihar_heritage_garden_179516
 import { ICON_CIRCLE_THEMES, UI } from '../../theme/tokens';
 import { E_NAGARPALIKA_PORTAL_URL } from '../../constants';
 import { CAN_SWITCH_PORTAL } from '../../config/appFlavor';
+import { PullToRefreshContainer } from '../../components/PullToRefreshContainer';
 import { useApp } from '../../store/AppContext';
 import { PROBLEM_CATEGORIES } from '../../constants/problemCategories';
 import { openExternalUrl } from '../../utils/nativeBridge';
@@ -60,7 +61,8 @@ export const FrontPageView: React.FC<FrontPageViewProps> = ({
   onOpenPublicScreen,
   onRequireLogin,
 }) => {
-  const { language, setLanguage, darkMode, toggleDarkMode, setAppMode, t } = useApp();
+  const { language, setLanguage, darkMode, toggleDarkMode, setAppMode, refreshAppData, t } =
+    useApp();
   const [activeSlide, setActiveSlide] = useState(0);
   const [failedSlides, setFailedSlides] = useState<Record<number, boolean>>({});
   const touchStartX = useRef<number | null>(null);
@@ -239,7 +241,11 @@ export const FrontPageView: React.FC<FrontPageViewProps> = ({
       </header>
 
       {/* Scrollable Front Page Body */}
-      <main className="flex-1 overflow-y-auto phone-scroll safe-bottom">
+      <PullToRefreshContainer
+        onRefresh={() => refreshAppData()}
+        language={language}
+        className="flex-1 overflow-y-auto phone-scroll safe-bottom"
+      >
         <div className="max-w-7xl mx-auto w-full p-4 lg:p-6 space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
             {/* 1. City Photo Carousel */}
@@ -495,7 +501,7 @@ export const FrontPageView: React.FC<FrontPageViewProps> = ({
           <p className="text-[11px] text-[var(--mnp-text-muted)]">{t.appVersionNote}</p>
         </footer>
         </div>
-      </main>
+      </PullToRefreshContainer>
     </div>
   );
 };

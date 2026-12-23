@@ -1,6 +1,8 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { App as CapApp } from '@capacitor/app';
 import { APP_FLAVOR, resolveInitialAppMode } from '../config/appFlavor';
 import { apiClient, getTokens, isLiveApiEnabled } from '../services/apiClient';
+import { isNativeApp } from '../utils/nativeBridge';
 import { HELPLINES, SAMPLE_PHOTOS } from '../constants';
 import {
   createSeedComplaints,
@@ -331,6 +333,8 @@ interface AppContextValue extends PersistedState {
   t: Translations;
   toast: ToastMessage | null;
   loggedInEmployee: Employee | null;
+  isRefreshing: boolean;
+  refreshAppData: (options?: { silent?: boolean }) => Promise<boolean>;
   dismissToast: () => void;
   showToast: (title: string, body?: string, channel?: 'SMS' | 'Push' | 'Info') => void;
   setLanguage: (lang: Language) => void;
@@ -433,6 +437,12 @@ const AppContext = createContext<AppContextValue | null>(null);
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<PersistedState>(() => loadState());
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const refreshInFlightRef = useRef<Promise<boolean> | null>(null);
+  const lastAutoRefreshAtRef = useRef<number>(0);
 
   useEffect(() => {
     persistStateToStorage(state);
@@ -448,97 +458,219 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     root.lang = state.language;
   }, [state.darkMode, state.language]);
 
-  const syncLiveCitizenData = async () => {
-    if (!isLiveApiEnabled() || !getTokens()) return;
-    try {
-      const [profileRes, compRes, tankerRes, jcbRes, notifRes] = await Promise.all([
-        apiClient.getMyCitizenProfile().catch(() => null),
-        apiClient.getMyComplaints().catch(() => null),
-        apiClient.getMyTankerBookings().catch(() => null),
-        apiClient.getMyJcbBookings().catch(() => null),
-        apiClient.getMyNotifications().catch(() => null),
-      ]);
-      const stillHasToken = Boolean(getTokens());
+  const syncPublicFeeds = async (): Promise<boolean> => {
+    if (!isLiveApiEnabled()) return true;
+    const [bootRes, worksRes, newsRes] = await Promise.allSettled([
+      apiClient.getPublicBootstrap(),
+      apiClient.getMunicipalWorks(),
+      apiClient.getCityNews(),
+    ]);
+
+    const boot = bootRes.status === 'fulfilled' ? bootRes.value : null;
+    const works = worksRes.status === 'fulfilled' ? worksRes.value : null;
+    const news = newsRes.status === 'fulfilled' ? newsRes.value : null;
+
+    if (boot || works || news) {
       setState((prev) => ({
         ...prev,
-        citizen: profileRes?.citizen
-          ? {
-              isAuthenticated: true,
-              mobile: profileRes.citizen.mobile,
-              name: profileRes.citizen.name,
-              ward: profileRes.citizen.ward,
-            }
-          : !stillHasToken
-            ? {
-                isAuthenticated: false,
-                mobile: '',
-                name: '',
-                ward: DEFAULT_CITIZEN_WARD,
-              }
-            : prev.citizen,
-        complaints: compRes?.complaints ?? prev.complaints,
-        waterTankerBookings: tankerRes?.bookings ?? prev.waterTankerBookings,
-        jcbBookings: jcbRes?.bookings ?? prev.jcbBookings,
-        notifications: notifRes?.notifications ?? prev.notifications,
+        notices: Array.isArray(boot?.notices)
+          ? sortByCreatedDesc(boot.notices)
+          : prev.notices,
+        templeFeed: boot?.templeFeed ? boot.templeFeed : prev.templeFeed,
+        achievements: Array.isArray(works?.works) ? works.works : prev.achievements,
+        news: Array.isArray(news?.news) ? sortByCreatedDesc(news.news) : prev.news,
       }));
+    }
+
+    return Boolean(boot || works || news);
+  };
+
+  const syncLiveCitizenData = async (): Promise<boolean> => {
+    if (!isLiveApiEnabled() || !getTokens()) return true;
+    try {
+      const [profileRes, compRes, tankerRes, jcbRes, notifRes] = await Promise.allSettled([
+        apiClient.getMyCitizenProfile(),
+        apiClient.getMyComplaints(),
+        apiClient.getMyTankerBookings(),
+        apiClient.getMyJcbBookings(),
+        apiClient.getMyNotifications(),
+      ]);
+      const profile = profileRes.status === 'fulfilled' ? profileRes.value : null;
+      const comp = compRes.status === 'fulfilled' ? compRes.value : null;
+      const tanker = tankerRes.status === 'fulfilled' ? tankerRes.value : null;
+      const jcb = jcbRes.status === 'fulfilled' ? jcbRes.value : null;
+      const notif = notifRes.status === 'fulfilled' ? notifRes.value : null;
+      const stillHasToken = Boolean(getTokens());
+
+      if (profile || comp || tanker || jcb || notif || !stillHasToken) {
+        setState((prev) => ({
+          ...prev,
+          citizen: profile?.citizen
+            ? {
+                isAuthenticated: true,
+                mobile: profile.citizen.mobile,
+                name: profile.citizen.name,
+                ward: profile.citizen.ward,
+              }
+            : !stillHasToken
+              ? {
+                  isAuthenticated: false,
+                  mobile: '',
+                  name: '',
+                  ward: DEFAULT_CITIZEN_WARD,
+                }
+              : prev.citizen,
+          complaints: Array.isArray(comp?.complaints) ? comp.complaints : prev.complaints,
+          waterTankerBookings: Array.isArray(tanker?.bookings)
+            ? tanker.bookings
+            : prev.waterTankerBookings,
+          jcbBookings: Array.isArray(jcb?.bookings) ? jcb.bookings : prev.jcbBookings,
+          notifications: Array.isArray(notif?.notifications)
+            ? notif.notifications
+            : prev.notifications,
+        }));
+      }
+
+      return Boolean(profile || comp);
     } catch {
       // Keep current state when offline or token expired
+      return false;
     }
   };
 
-  const syncLiveOfficerData = async () => {
-    if (!isLiveApiEnabled() || !getTokens()) return;
+  const syncLiveOfficerData = async (): Promise<boolean> => {
+    if (!isLiveApiEnabled() || !getTokens()) return true;
     try {
-      const [meRes, compRes, empRes, tankerRes, jcbRes] = await Promise.all([
-        apiClient.getMyOfficerProfile().catch(() => null),
-        apiClient.getScopedOfficerComplaints().catch(() => null),
-        apiClient.getAdminEmployees().catch(() => null),
-        apiClient.getAdminTankerBookings().catch(() => null),
-        apiClient.getAdminJcbBookings().catch(() => null),
+      const currentRole = stateRef.current.officerRole;
+      const fetchEmployees = currentRole !== 'field_staff';
+      const fetchBookings =
+        !currentRole || currentRole === 'admin' || currentRole === 'dept_officer';
+
+      const [meRes, compRes, empRes, tankerRes, jcbRes] = await Promise.allSettled([
+        apiClient.getMyOfficerProfile(),
+        apiClient.getScopedOfficerComplaints(),
+        fetchEmployees ? apiClient.getAdminEmployees() : Promise.resolve(null),
+        fetchBookings ? apiClient.getAdminTankerBookings() : Promise.resolve(null),
+        fetchBookings ? apiClient.getAdminJcbBookings() : Promise.resolve(null),
       ]);
+
+      const me = meRes.status === 'fulfilled' ? meRes.value : null;
+      const comp = compRes.status === 'fulfilled' ? compRes.value : null;
+      const emp = empRes.status === 'fulfilled' ? empRes.value : null;
+      const tanker = tankerRes.status === 'fulfilled' ? tankerRes.value : null;
+      const jcb = jcbRes.status === 'fulfilled' ? jcbRes.value : null;
       const stillHasToken = Boolean(getTokens());
-      setState((prev: any) => {
-        if (!stillHasToken) {
+
+      if (me || comp || emp || tanker || jcb || !stillHasToken) {
+        setState((prev: any) => {
+          if (!stillHasToken) {
+            return {
+              ...prev,
+              loggedInEmployeeId: null,
+              officerRole: null,
+            };
+          }
+          const restoredEmp = me?.employee;
+          let nextEmployees = Array.isArray(emp?.employees)
+            ? sortByCreatedDesc(emp.employees)
+            : prev.employees;
+          if (restoredEmp) {
+            const exists = nextEmployees.some(
+              (e: Employee) => e.id === restoredEmp.id || e.empCode === restoredEmp.empCode
+            );
+            nextEmployees = exists
+              ? nextEmployees.map((e: Employee) =>
+                  e.id === restoredEmp.id || e.empCode === restoredEmp.empCode
+                    ? { ...e, ...restoredEmp }
+                    : e
+                )
+              : [restoredEmp, ...nextEmployees];
+          }
           return {
             ...prev,
-            loggedInEmployeeId: null,
-            officerRole: null,
+            ...(restoredEmp
+              ? {
+                  appMode: APP_FLAVOR === 'citizen' ? prev.appMode : ('officer' as AppMode),
+                  loggedInEmployeeId: restoredEmp.id,
+                  officerRole: restoredEmp.role,
+                }
+              : {}),
+            complaints: Array.isArray(comp?.complaints)
+              ? sortByCreatedDesc(comp.complaints)
+              : prev.complaints,
+            employees: nextEmployees,
+            waterTankerBookings: Array.isArray(tanker?.bookings)
+              ? tanker.bookings
+              : prev.waterTankerBookings,
+            jcbBookings: Array.isArray(jcb?.bookings) ? jcb.bookings : prev.jcbBookings,
           };
-        }
-        const restoredEmp = meRes?.employee;
-        let nextEmployees = empRes?.employees?.length
-          ? sortByCreatedDesc(empRes.employees)
-          : prev.employees;
-        if (restoredEmp) {
-          const exists = nextEmployees.some(
-            (e: Employee) => e.id === restoredEmp.id || e.empCode === restoredEmp.empCode
-          );
-          nextEmployees = exists
-            ? nextEmployees.map((e: Employee) =>
-                e.id === restoredEmp.id || e.empCode === restoredEmp.empCode
-                  ? { ...e, ...restoredEmp }
-                  : e
-              )
-            : [restoredEmp, ...nextEmployees];
-        }
-        return {
-          ...prev,
-          ...(restoredEmp
-            ? {
-                appMode: APP_FLAVOR === 'citizen' ? prev.appMode : ('officer' as AppMode),
-                loggedInEmployeeId: restoredEmp.id,
-                officerRole: restoredEmp.role,
-              }
-            : {}),
-          complaints: compRes?.complaints ? sortByCreatedDesc(compRes.complaints) : prev.complaints,
-          employees: nextEmployees,
-          waterTankerBookings: tankerRes?.bookings ?? prev.waterTankerBookings,
-          jcbBookings: jcbRes?.bookings ?? prev.jcbBookings,
-        };
-      });
+        });
+      }
+
+      return Boolean(me || comp);
     } catch {
       // Keep current state on network failure
+      return false;
     }
+  };
+
+  const refreshAppData = (options?: { silent?: boolean }): Promise<boolean> => {
+    if (!isLiveApiEnabled()) {
+      return Promise.resolve(true);
+    }
+    if (refreshInFlightRef.current) {
+      return refreshInFlightRef.current;
+    }
+
+    const silent = Boolean(options?.silent);
+    setIsRefreshing(true);
+
+    const run = (async () => {
+      try {
+        lastAutoRefreshAtRef.current = Date.now();
+        const tokens = getTokens();
+        const current = stateRef.current;
+        const isEmployeeSession = Boolean(
+          tokens &&
+            (tokens.userType === 'employee' ||
+              (!tokens.userType &&
+                (Boolean(current.loggedInEmployeeId) || current.appMode === 'officer')))
+        );
+        const isCitizenSession = Boolean(
+          tokens &&
+            !isEmployeeSession &&
+            (tokens.userType === 'citizen' ||
+              (!tokens.userType && current.citizen.isAuthenticated))
+        );
+
+        const tasks: Promise<boolean>[] = [syncPublicFeeds()];
+        if (isEmployeeSession) {
+          tasks.push(syncLiveOfficerData());
+        } else if (isCitizenSession) {
+          tasks.push(syncLiveCitizenData());
+        }
+
+        const results = await Promise.all(tasks);
+        const allOk = results.every(Boolean);
+        if (!allOk && !silent) {
+          const lang = stateRef.current.language;
+          showToast(
+            lang === 'hi' ? 'रिफ्रेश नहीं हो सका' : 'Refresh Incomplete',
+            lang === 'hi'
+              ? 'नेटवर्क त्रुटि। पहले से सहेजा गया डेटा दिखाया जा रहा है।'
+              : 'Unable to fetch latest data. Showing previously loaded records.',
+            'Info'
+          );
+        }
+        return allOk;
+      } finally {
+        refreshInFlightRef.current = null;
+        setIsRefreshing(false);
+      }
+    })();
+
+    refreshInFlightRef.current = run;
+    return run;
   };
 
   useEffect(() => {
@@ -571,44 +703,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     if (!isLiveApiEnabled()) return;
-    let cancelled = false;
-    Promise.allSettled([
-      apiClient.getPublicBootstrap(),
-      apiClient.getMunicipalWorks(),
-      apiClient.getCityNews(),
-    ]).then(([bootRes, worksRes, newsRes]) => {
-      if (cancelled) return;
-      const boot = bootRes.status === 'fulfilled' ? bootRes.value : null;
-      const works = worksRes.status === 'fulfilled' ? worksRes.value : null;
-      const news = newsRes.status === 'fulfilled' ? newsRes.value : null;
-      setState((prev) => ({
-        ...prev,
-        notices: boot?.notices?.length ? sortByCreatedDesc(boot.notices) : prev.notices,
-        templeFeed: boot?.templeFeed ? boot.templeFeed : prev.templeFeed,
-        achievements: works ? works.works : prev.achievements,
-        news: news ? sortByCreatedDesc(news.news) : prev.news,
-      }));
-    });
+    void refreshAppData({ silent: true });
 
-    const tokens = getTokens();
-    if (tokens) {
-      const isEmployeeSession =
-        tokens.userType === 'employee' ||
-        (!tokens.userType && Boolean(state.loggedInEmployeeId));
-      const isCitizenSession =
-        tokens.userType === 'citizen' ||
-        (!tokens.userType && state.citizen.isAuthenticated);
+    const maybeAutoRefresh = () => {
+      if (Date.now() - lastAutoRefreshAtRef.current < 4000) return;
+      void refreshAppData({ silent: true });
+    };
 
-      if (isEmployeeSession) {
-        void syncLiveOfficerData();
-      } else if (isCitizenSession) {
-        void syncLiveCitizenData();
-      } else if (state.appMode === 'officer') {
-        void syncLiveOfficerData();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        maybeAutoRefresh();
       }
+    };
+
+    window.addEventListener('focus', maybeAutoRefresh);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    let appStateHandle: { remove: () => Promise<void> } | null = null;
+    let disposed = false;
+    if (isNativeApp()) {
+      void CapApp.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) {
+          maybeAutoRefresh();
+        }
+      }).then((h) => {
+        if (disposed) {
+          void h.remove();
+        } else {
+          appStateHandle = h;
+        }
+      });
     }
+
     return () => {
-      cancelled = true;
+      disposed = true;
+      window.removeEventListener('focus', maybeAutoRefresh);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      void appStateHandle?.remove();
     };
   }, []);
 
@@ -692,6 +823,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return { ...prev, appMode };
     });
+    if (isLiveApiEnabled()) {
+      void refreshAppData({ silent: true });
+    }
   };
 
   const setOfficerRole = (officerRole: OfficerRole | null) => {
@@ -2319,6 +2453,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       t: TRANSLATIONS[state.language],
       toast,
       loggedInEmployee,
+      isRefreshing,
+      refreshAppData,
       dismissToast: () => setToast(null),
       showToast,
       setLanguage,
@@ -2372,7 +2508,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       markNotificationRead,
       resetDemoData,
     }),
-    [state, toast, loggedInEmployee]
+    [state, toast, loggedInEmployee, isRefreshing]
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
