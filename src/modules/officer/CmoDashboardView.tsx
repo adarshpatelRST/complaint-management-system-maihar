@@ -25,29 +25,55 @@ import { ComplaintCategoryId, ComplaintStatus } from '../../types';
 import { formatDateTime, formatDurationMs } from '../../utils/format';
 import { exportCsvFile } from '../../utils/nativeBridge';
 import { OfficerComplaintDetail } from './OfficerComplaintDetail';
+import { useOfficerBackHandler } from './officerBackNavigation';
 
 interface CmoDashboardViewProps {
   role?: 'cmo' | 'mayor';
 }
 
 export const CmoDashboardView: React.FC<CmoDashboardViewProps> = ({ role = 'cmo' }) => {
-  const { complaints, employees, payments, notices, language, t, showToast } = useApp();
-  const [activeTab, setActiveTab] = useState<'analytics' | 'requests'>('analytics');
+  const { complaints, employees, payments, notices, loggedInEmployee, language, t, showToast } =
+    useApp();
+  // const [activeTab, setActiveTab] = useState<'analytics' | 'requests'>('analytics');
+  const [tabHistory, setTabHistory] = useState<Array<'analytics' | 'requests'>>(['analytics']);
   const [viewingId, setViewingId] = useState<string | null>(null);
 
+  const activeTab = tabHistory[tabHistory.length - 1];
+
+  const navigateTab = (nextTab: 'analytics' | 'requests') => {
+    setTabHistory((prev) => (prev[prev.length - 1] === nextTab ? prev : [...prev, nextTab]));
+  };
+
   useEffect(() => {
-    const onOfficerBack = (e: Event) => {
-      if (viewingId) {
-        e.preventDefault();
-        setViewingId(null);
-      } else if (activeTab === 'requests') {
-        e.preventDefault();
-        setActiveTab('analytics');
-      }
-    };
-    window.addEventListener('mnp-officer-back', onOfficerBack);
-    return () => window.removeEventListener('mnp-officer-back', onOfficerBack);
-  }, [viewingId, activeTab]);
+    setTabHistory(['analytics']);
+    setViewingId(null);
+  }, [role, loggedInEmployee?.id]);
+
+  // useEffect(() => {
+  //   const onOfficerBack = (e: Event) => {
+  //     if (viewingId) {
+  //       e.preventDefault();
+  //       setViewingId(null);
+  //     } else if (activeTab === 'requests') {
+  //       e.preventDefault();
+  //       setActiveTab('analytics');
+  //     }
+  //   };
+  //   window.addEventListener('mnp-officer-back', onOfficerBack);
+  //   return () => window.removeEventListener('mnp-officer-back', onOfficerBack);
+  // }, [viewingId, activeTab]);
+
+  useOfficerBackHandler(() => {
+    if (viewingId) {
+      setViewingId(null);
+      return true;
+    }
+    if (tabHistory.length > 1) {
+      setTabHistory((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
+      return true;
+    }
+    return false;
+  });
 
   // All Requests filter state
   const [query, setQuery] = useState('');
@@ -219,7 +245,10 @@ export const CmoDashboardView: React.FC<CmoDashboardViewProps> = ({ role = 'cmo'
       <div className="grid grid-cols-2 gap-1 p-1 rounded-[12px] bg-[var(--mnp-surface)] border border-[var(--mnp-border)] shadow-[var(--mnp-shadow-card)]">
         <button
           type="button"
-          onClick={() => setActiveTab('analytics')}
+          onClick={() => {
+            // setActiveTab('analytics');
+            navigateTab('analytics');
+          }}
           className={`min-h-[44px] rounded-[8px] text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
             activeTab === 'analytics'
               ? 'bg-[var(--mnp-primary)] text-white'
@@ -231,7 +260,10 @@ export const CmoDashboardView: React.FC<CmoDashboardViewProps> = ({ role = 'cmo'
         </button>
         <button
           type="button"
-          onClick={() => setActiveTab('requests')}
+          onClick={() => {
+            // setActiveTab('requests');
+            navigateTab('requests');
+          }}
           className={`min-h-[44px] rounded-[8px] text-xs font-bold flex items-center justify-center gap-1.5 transition-colors tabular-nums ${
             activeTab === 'requests'
               ? 'bg-[var(--mnp-primary)] text-white'

@@ -29,8 +29,17 @@ import { useApp } from '../../store/AppContext';
 import { AchievementItem, ComplaintCategoryId, NewsItem, Notice, OfficerRole } from '../../types';
 import { formatClockTimeLabels, formatDate, formatLocalDateInput, getNewsDisplayTime, matchesSearchQuery } from '../../utils/format';
 import { OfficerComplaintDetail } from './OfficerComplaintDetail';
+import { useOfficerBackHandler } from './officerBackNavigation';
 
 type AdminTab = 'employees' | 'works' | 'news' | 'notices' | 'live_feeds' | 'city_info' | 'requests';
+type InfoSubTab = 'contacts' | 'wards' | 'helplines';
+
+interface AdminNavEntry {
+  tab: AdminTab;
+  infoSubTab: InfoSubTab;
+}
+
+const INITIAL_ADMIN_NAV: AdminNavEntry = { tab: 'employees', infoSubTab: 'contacts' };
 
 export const AdminPortalView: React.FC = () => {
   const {
@@ -67,14 +76,41 @@ export const AdminPortalView: React.FC = () => {
     deleteNews,
   } = useApp();
 
-  const [tab, setTab] = useState<AdminTab>('employees');
-  const [previousTab, setPreviousTab] = useState<AdminTab>('employees');
+  // const [tab, setTab] = useState<AdminTab>('employees');
+  // const [previousTab, setPreviousTab] = useState<AdminTab>('employees');
+  const [navHistory, setNavHistory] = useState<AdminNavEntry[]>([INITIAL_ADMIN_NAV]);
   const [viewingComplaintId, setViewingComplaintId] = useState<string | null>(null);
   const [requestFilter, setRequestFilter] = useState<'all' | 'app_issues' | 'municipal'>('all');
   const [pendingDelete, setPendingDelete] = useState<{
     label: string;
     onConfirm: () => void;
   } | null>(null);
+
+  const currentNav = navHistory[navHistory.length - 1];
+  const tab = currentNav.tab;
+  const infoSubTab = currentNav.infoSubTab;
+
+  const navigateTab = (nextTab: AdminTab) => {
+    setNavHistory((prev) => {
+      const current = prev[prev.length - 1];
+      if (current.tab === nextTab) return prev;
+      return [...prev, { tab: nextTab, infoSubTab: current.infoSubTab }];
+    });
+  };
+
+  const navigateInfoSubTab = (nextSubTab: InfoSubTab) => {
+    setNavHistory((prev) => {
+      const current = prev[prev.length - 1];
+      if (current.infoSubTab === nextSubTab) return prev;
+      return [...prev, { tab: current.tab, infoSubTab: nextSubTab }];
+    });
+  };
+
+  useEffect(() => {
+    setNavHistory([INITIAL_ADMIN_NAV]);
+    setViewingComplaintId(null);
+    setPendingDelete(null);
+  }, [loggedInEmployee?.id]);
 
   // --- Employees Form State ---
   const [showAddEmp, setShowAddEmp] = useState(false);
@@ -108,8 +144,8 @@ export const AdminPortalView: React.FC = () => {
     language === 'hi' ? templeFeed.toiletsWaterNoteHi : templeFeed.toiletsWaterNoteEn
   );
 
-  // --- City Info Sub-tab ---
-  const [infoSubTab, setInfoSubTab] = useState<'contacts' | 'wards' | 'helplines'>('contacts');
+  // --- City Info Sub-tab & Inline Edit State ---
+  // const [infoSubTab, setInfoSubTab] = useState<'contacts' | 'wards' | 'helplines'>('contacts');
   const [showAddContact, setShowAddContact] = useState(false);
   const [ctDept, setCtDept] = useState('');
   const [ctOfficer, setCtOfficer] = useState('');
@@ -181,39 +217,89 @@ export const AdminPortalView: React.FC = () => {
   }>({});
   const [searchNews, setSearchNews] = useState('');
 
-  useEffect(() => {
-    const onOfficerBack = (e: Event) => {
-      if (viewingComplaintId) {
-        e.preventDefault();
-        setViewingComplaintId(null);
-      } else if (showAddEmp) {
-        e.preventDefault();
-        setShowAddEmp(false);
-      } else if (showAddNotice) {
-        e.preventDefault();
-        setShowAddNotice(false);
-      } else if (showWorkModal) {
-        e.preventDefault();
-        setShowWorkModal(false);
-      } else if (showNewsModal) {
-        e.preventDefault();
-        setShowNewsModal(false);
-      } else if (tab === 'requests') {
-        e.preventDefault();
-        setTab(previousTab === 'requests' ? 'employees' : previousTab);
+  // useEffect(() => {
+  //   const onOfficerBack = (e: Event) => {
+  //     if (viewingComplaintId) {
+  //       e.preventDefault();
+  //       setViewingComplaintId(null);
+  //     } else if (showAddEmp) {
+  //       e.preventDefault();
+  //       setShowAddEmp(false);
+  //     } else if (showAddNotice) {
+  //       e.preventDefault();
+  //       setShowAddNotice(false);
+  //     } else if (showWorkModal) {
+  //       e.preventDefault();
+  //       setShowWorkModal(false);
+  //     } else if (showNewsModal) {
+  //       e.preventDefault();
+  //       setShowNewsModal(false);
+  //     } else if (tab === 'requests') {
+  //       e.preventDefault();
+  //       setTab(previousTab === 'requests' ? 'employees' : previousTab);
+  //     }
+  //   };
+  //   window.addEventListener('mnp-officer-back', onOfficerBack);
+  //   return () => window.removeEventListener('mnp-officer-back', onOfficerBack);
+  // }, [
+  //   viewingComplaintId,
+  //   showAddEmp,
+  //   showAddNotice,
+  //   showWorkModal,
+  //   showNewsModal,
+  //   tab,
+  //   previousTab,
+  // ]);
+
+  useOfficerBackHandler(() => {
+    if (pendingDelete) {
+      setPendingDelete(null);
+      return true;
+    }
+    if (viewingComplaintId) {
+      setViewingComplaintId(null);
+      return true;
+    }
+    if (tab === 'employees' && showAddEmp) {
+      setShowAddEmp(false);
+      return true;
+    }
+    if (tab === 'works' && showWorkModal) {
+      setShowWorkModal(false);
+      return true;
+    }
+    if (tab === 'news' && showNewsModal) {
+      setShowNewsModal(false);
+      return true;
+    }
+    if (tab === 'notices' && showAddNotice) {
+      setShowAddNotice(false);
+      return true;
+    }
+    if (tab === 'city_info' && infoSubTab === 'contacts') {
+      if (showAddContact) {
+        setShowAddContact(false);
+        return true;
       }
-    };
-    window.addEventListener('mnp-officer-back', onOfficerBack);
-    return () => window.removeEventListener('mnp-officer-back', onOfficerBack);
-  }, [
-    viewingComplaintId,
-    showAddEmp,
-    showAddNotice,
-    showWorkModal,
-    showNewsModal,
-    tab,
-    previousTab,
-  ]);
+      if (editingContactId) {
+        setEditingContactId(null);
+        return true;
+      }
+    }
+    if (tab === 'city_info' && infoSubTab === 'wards' && editingWard !== null) {
+      setEditingWard(null);
+      return true;
+    }
+    if (tab === 'city_info' && infoSubTab === 'helplines' && editingHelplineId) {
+      setEditingHelplineId(null);
+      return true;
+    }
+    if (navHistory.length > 1) {
+      setNavHistory((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
+      return true;
+    }
+    return false;
+  });
 
   if (viewingComplaintId) {
     return (
@@ -711,8 +797,9 @@ export const AdminPortalView: React.FC = () => {
               key={item.id}
               type="button"
               onClick={() => {
-                setPreviousTab(tab);
-                setTab(item.id);
+                // setPreviousTab(tab);
+                // setTab(item.id);
+                navigateTab(item.id);
               }}
               className={`${active ? UI.chipActive : UI.chipInactive} inline-flex items-center gap-1.5`}
             >
@@ -2169,7 +2256,10 @@ export const AdminPortalView: React.FC = () => {
               <button
                 key={sub}
                 type="button"
-                onClick={() => setInfoSubTab(sub)}
+                onClick={() => {
+                  // setInfoSubTab(sub);
+                  navigateInfoSubTab(sub);
+                }}
                 className={`min-h-[38px] rounded-[8px] text-[11px] font-bold ${infoSubTab === sub
                   ? 'bg-[var(--mnp-primary)] text-white'
                   : 'text-[var(--mnp-text-secondary)]'

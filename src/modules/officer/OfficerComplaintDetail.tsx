@@ -18,6 +18,7 @@ import { UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
 import { formatDateTime, formatDurationMs, getMapsPinUrl } from '../../utils/format';
 import { openExternalUrl } from '../../utils/nativeBridge';
+import { useOfficerBackHandler } from './officerBackNavigation';
 
 interface OfficerComplaintDetailProps {
   complaintId: string;
@@ -65,6 +66,15 @@ export const OfficerComplaintDetail: React.FC<OfficerComplaintDetailProps> = ({
   );
   const [assignNote, setAssignNote] = useState('');
   const [directive, setDirective] = useState('');
+
+  useOfficerBackHandler(() => {
+    if (showAssign) {
+      setShowAssign(false);
+      return true;
+    }
+    onBack();
+    return true;
+  }, 1);
 
   if (!complaint) {
     return (

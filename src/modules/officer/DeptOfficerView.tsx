@@ -7,6 +7,7 @@ import { useApp } from '../../store/AppContext';
 import { ComplaintStatus } from '../../types';
 import { formatDurationMs } from '../../utils/format';
 import { OfficerComplaintDetail } from './OfficerComplaintDetail';
+import { useOfficerBackHandler } from './officerBackNavigation';
 
 export const DeptOfficerView: React.FC = () => {
   const { complaints, employees, loggedInEmployee, language, t, assignComplaint } = useApp();
@@ -38,19 +39,31 @@ export const DeptOfficerView: React.FC = () => {
   const [viewingId, setViewingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
 
-  useEffect(() => {
-    const onOfficerBack = (e: Event) => {
-      if (viewingId) {
-        e.preventDefault();
-        setViewingId(null);
-      } else if (editingId) {
-        e.preventDefault();
-        setEditingId(null);
-      }
-    };
-    window.addEventListener('mnp-officer-back', onOfficerBack);
-    return () => window.removeEventListener('mnp-officer-back', onOfficerBack);
-  }, [viewingId, editingId]);
+  // useEffect(() => {
+  //   const onOfficerBack = (e: Event) => {
+  //     if (viewingId) {
+  //       e.preventDefault();
+  //       setViewingId(null);
+  //     } else if (editingId) {
+  //       e.preventDefault();
+  //       setEditingId(null);
+  //     }
+  //   };
+  //   window.addEventListener('mnp-officer-back', onOfficerBack);
+  //   return () => window.removeEventListener('mnp-officer-back', onOfficerBack);
+  // }, [viewingId, editingId]);
+
+  useOfficerBackHandler(() => {
+    if (viewingId) {
+      setViewingId(null);
+      return true;
+    }
+    if (editingId) {
+      setEditingId(null);
+      return true;
+    }
+    return false;
+  });
   const [selectedStaff, setSelectedStaff] = useState<string>('');
   const [assignNote, setAssignNote] = useState('');
 

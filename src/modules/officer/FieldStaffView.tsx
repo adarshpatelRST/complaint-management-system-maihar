@@ -17,6 +17,7 @@ import { ICON_CIRCLE_THEMES, UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
 import { formatDateTime, formatDurationMs, getMapsPinUrl } from '../../utils/format';
 import { openExternalUrl } from '../../utils/nativeBridge';
+import { useOfficerBackHandler } from './officerBackNavigation';
 
 export const FieldStaffView: React.FC = () => {
   const {
@@ -29,21 +30,31 @@ export const FieldStaffView: React.FC = () => {
   } = useApp();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
-
-  useEffect(() => {
-    const onOfficerBack = (e: Event) => {
-      if (selectedId) {
-        e.preventDefault();
-        setSelectedId(null);
-      }
-    };
-    window.addEventListener('mnp-officer-back', onOfficerBack);
-    return () => window.removeEventListener('mnp-officer-back', onOfficerBack);
-  }, [selectedId]);
   const [afterPhoto, setAfterPhoto] = useState<string | undefined>(undefined);
   const [remark, setRemark] = useState('');
   const [photoError, setPhotoError] = useState('');
   const [remarkError, setRemarkError] = useState('');
+
+  // useEffect(() => {
+  //   const onOfficerBack = (e: Event) => {
+  //     if (selectedId) {
+  //       e.preventDefault();
+  //       setSelectedId(null);
+  //     }
+  //   };
+  //   window.addEventListener('mnp-officer-back', onOfficerBack);
+  //   return () => window.removeEventListener('mnp-officer-back', onOfficerBack);
+  // }, [selectedId]);
+
+  useOfficerBackHandler(() => {
+    if (selectedId) {
+      setSelectedId(null);
+      setPhotoError('');
+      setRemarkError('');
+      return true;
+    }
+    return false;
+  });
 
   useEffect(() => {
     setSelectedId(null);
