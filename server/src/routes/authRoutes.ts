@@ -12,7 +12,7 @@ export const authRoutes = Router();
 
 const sendOtpSchema = z.object({
   mobile: z.string().regex(/^[6-9]\d{9}$/, 'Valid 10-digit Indian mobile number required'),
-  purpose: z.enum(['citizen_login', 'citizen_register']).default('citizen_register'),
+  purpose: z.enum(['citizen_login', 'citizen_register', 'citizen_recover']).default('citizen_register'),
 });
 
 authRoutes.post('/citizen/otp/send', async (req, res) => {
@@ -24,8 +24,8 @@ authRoutes.post('/citizen/otp/send', async (req, res) => {
 
   const { mobile, purpose } = parsed.data;
 
-  if (purpose !== 'citizen_register') {
-    res.status(400).json({ error: 'Login uses your 4-digit PIN. OTP is only used during sign up.' });
+  if (purpose !== 'citizen_register' && purpose !== 'citizen_recover') {
+    res.status(400).json({ error: 'Login uses your 4-digit PIN. OTP is only used during sign up or account recovery.' });
     return;
   }
 
@@ -33,9 +33,23 @@ authRoutes.post('/citizen/otp/send', async (req, res) => {
     `SELECT id, pin_hash FROM citizens WHERE mobile = $1 AND deleted_at IS NULL`,
     [mobile]
   );
-  if ((existing.rowCount || 0) > 0 && existing.rows[0]?.pin_hash) {
+  if (purpose === 'citizen_register' && (existing.rowCount || 0) > 0 && existing.rows[0]?.pin_hash) {
     res.status(409).json({ error: 'This mobile number is already registered. Please login with your PIN.' });
     return;
+  }
+  if (purpose === 'citizen_recover') {
+    if ((existing.rowCount || 0) > 0 && existing.rows[0]?.pin_hash) {
+      res.status(409).json({ error: 'This mobile number already has an active account. Please login with your PIN.' });
+      return;
+    }
+    const deletedRes = await query<{ id: string }>(
+      `SELECT id FROM citizens WHERE mobile = $1 AND deleted_at IS NOT NULL ORDER BY deleted_at DESC NULLS LAST, updated_at DESC LIMIT 1`,
+      [mobile]
+    );
+    if ((deletedRes.rowCount || 0) === 0) {
+      res.status(404).json({ error: 'No deleted account found for this mobile number. Please sign up first.' });
+      return;
+    }
   }
 
   if (env.bypassOtp) {
@@ -84,6 +98,7 @@ const verifyOtpSchema = z.object({
   name: z.string().min(2).max(120).optional(),
   wardId: z.number().int().min(1).max(30).optional(),
   pin: z.string().regex(/^\d{4}$/, 'Please set a valid 4-digit PIN.').optional(),
+  purpose: z.enum(['citizen_register', 'citizen_recover']).default('citizen_register'),
 });
 
 authRoutes.post('/citizen/otp/verify', async (req, res) => {
@@ -93,8 +108,8 @@ authRoutes.post('/citizen/otp/verify', async (req, res) => {
     return;
   }
 
-  const { mobile, otp, name, wardId, pin } = parsed.data;
-  if (!pin) {
+  const { mobile, otp, name, wardId, pin, purpose } = parsed.data;
+  if (purpose === 'citizen_register' && !pin) {
     res.status(400).json({ error: 'Please set a valid 4-digit PIN.' });
     return;
   }
@@ -130,13 +145,42 @@ authRoutes.post('/citizen/otp/verify', async (req, res) => {
     await query(`UPDATE otp_sessions SET verified_at = NOW() WHERE id = $1`, [session.id]);
   }
 
-  const pinHash = await bcrypt.hash(pin, 10);
+  const pinHash = pin ? await bcrypt.hash(pin, 10) : null;
+  let recovered = false;
   let citizenRes = await query<{ id: string; mobile: string; name: string; ward_id: number; pin_hash: string | null }>(
     `SELECT id, mobile, name, ward_id, pin_hash FROM citizens WHERE mobile = $1 AND deleted_at IS NULL`,
     [mobile]
   );
 
-  if ((citizenRes.rowCount || 0) > 0) {
+  if (purpose === 'citizen_recover') {
+    if ((citizenRes.rowCount || 0) > 0 && citizenRes.rows[0]?.pin_hash) {
+      res.status(409).json({ error: 'This mobile number already has an active account. Please login with your PIN.' });
+      return;
+    }
+    const deletedRes = await query<{ id: string; pin_hash: string | null }>(
+      `SELECT id, pin_hash FROM citizens WHERE mobile = $1 AND deleted_at IS NOT NULL ORDER BY deleted_at DESC NULLS LAST, updated_at DESC LIMIT 1`,
+      [mobile]
+    );
+    const deleted = deletedRes.rows[0];
+    if (!deleted) {
+      res.status(404).json({ error: 'No deleted account found for this mobile number. Please sign up first.' });
+      return;
+    }
+    if (!pinHash && !deleted.pin_hash) {
+      res.status(400).json({ error: 'Please set a valid 4-digit PIN.' });
+      return;
+    }
+    citizenRes = await query(
+      `UPDATE citizens
+       SET deleted_at = NULL,
+           pin_hash = COALESCE($1, pin_hash),
+           updated_at = NOW()
+       WHERE id = $2 AND deleted_at IS NOT NULL
+       RETURNING id, mobile, name, ward_id, pin_hash`,
+      [pinHash, deleted.id]
+    );
+    recovered = true;
+  } else if ((citizenRes.rowCount || 0) > 0) {
     const existing = citizenRes.rows[0];
     if (existing.pin_hash) {
       res.status(409).json({ error: 'This mobile number is already registered. Please login with your PIN.' });
@@ -157,12 +201,21 @@ authRoutes.post('/citizen/otp/verify', async (req, res) => {
       res.status(400).json({ error: 'Name and wardId are required to complete registration' });
       return;
     }
-    citizenRes = await query(
-      `INSERT INTO citizens (mobile, name, ward_id, pin_hash)
-       VALUES ($1, $2, $3, $4)
-       RETURNING id, mobile, name, ward_id, pin_hash`,
-      [mobile, name.trim(), wardId, pinHash]
-    );
+    try {
+      citizenRes = await query(
+        `INSERT INTO citizens (mobile, name, ward_id, pin_hash)
+         VALUES ($1, $2, $3, $4)
+         RETURNING id, mobile, name, ward_id, pin_hash`,
+        [mobile, name.trim(), wardId, pinHash]
+      );
+    } catch (err) {
+      const pgErr = err as { code?: string };
+      if (pgErr.code === '23505') {
+        res.status(409).json({ error: 'This mobile number is already registered. Please login with your PIN.' });
+        return;
+      }
+      throw err;
+    }
   }
 
   const citizen = citizenRes.rows[0];
@@ -176,6 +229,7 @@ authRoutes.post('/citizen/otp/verify', async (req, res) => {
   res.json({
     accessToken: signAccessToken(payload),
     refreshToken: signRefreshToken(payload),
+    recovered,
     citizen: {
       id: citizen.id,
       mobile: citizen.mobile,
@@ -211,6 +265,18 @@ authRoutes.post('/citizen/login', async (req, res) => {
 
   const citizen = citizenRes.rows[0];
   if (!citizen) {
+    const deletedRes = await query<{ id: string }>(
+      `SELECT id FROM citizens WHERE mobile = $1 AND deleted_at IS NOT NULL LIMIT 1`,
+      [mobile]
+    );
+    if ((deletedRes.rowCount || 0) > 0) {
+      res.status(410).json({
+        error: 'This account was deleted. Recover your previous account or sign up again. [ACCOUNT_DELETED]',
+        code: 'ACCOUNT_DELETED',
+        canRecover: true,
+      });
+      return;
+    }
     res.status(404).json({ error: 'Mobile number not registered. Please sign up first.' });
     return;
   }
@@ -404,6 +470,9 @@ authRoutes.patch('/citizen/me', requireAuth, requireCitizen, async (req, res) =>
 });
 
 authRoutes.delete('/citizen/me', requireAuth, requireCitizen, async (req, res) => {
-  await query(`UPDATE citizens SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1`, [req.auth!.sub]);
+  await query(
+    `UPDATE citizens SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL`,
+    [req.auth!.sub]
+  );
   res.json({ ok: true, message: 'Account scheduled for deletion' });
 });

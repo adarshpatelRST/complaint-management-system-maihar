@@ -250,6 +250,7 @@ export interface CitizenAccount {
   ward: number;
   pin?: string;
   registeredAt: string;
+  deletedAt?: string;
 }
 
 export interface OfficerStaff {

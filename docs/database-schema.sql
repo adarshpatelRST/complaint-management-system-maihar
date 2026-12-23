@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS complaint_categories (
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS citizens (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  mobile VARCHAR(10) UNIQUE NOT NULL,
+  mobile VARCHAR(10) NOT NULL,
   name TEXT NOT NULL,
   ward_id INTEGER NOT NULL REFERENCES wards(id),
   pin_hash TEXT, -- 4-digit login PIN hash (set during OTP-verified signup)
@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS citizens (
 CREATE TABLE IF NOT EXISTS otp_sessions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   mobile VARCHAR(10) NOT NULL,
-  purpose TEXT NOT NULL CHECK (purpose IN ('citizen_login', 'citizen_register', 'officer_reset')),
+  purpose TEXT NOT NULL CHECK (purpose IN ('citizen_login', 'citizen_register', 'citizen_recover', 'officer_reset')),
   otp_hash TEXT NOT NULL,
   attempts SMALLINT NOT NULL DEFAULT 0,
   expires_at TIMESTAMPTZ NOT NULL,

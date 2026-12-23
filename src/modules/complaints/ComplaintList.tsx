@@ -7,12 +7,12 @@ import {
   PlusCircle,
   Search,
 } from 'lucide-react';
-import { CATEGORIES, getSlaInfo } from '../../constants';
+import { CATEGORIES, WARDS, getSlaInfo } from '../../constants';
 import { StatusBadge } from '../../components/StatusBadge';
 import { ICON_CIRCLE_THEMES, UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
 import { ComplaintStatus } from '../../types';
-import { formatDateTime } from '../../utils/format';
+import { formatDateTime, matchesSearchQuery } from '../../utils/format';
 
 interface ComplaintListProps {
   onSelectComplaint: (id: string) => void;
@@ -36,15 +36,24 @@ export const ComplaintList: React.FC<ComplaintListProps> = ({
   const filtered = useMemo(() => {
     return myComplaints.filter((c) => {
       if (statusFilter !== 'all' && c.status !== statusFilter) return false;
-      if (query.trim()) {
-        const q = query.trim().toLowerCase();
-        const matchId = c.id.toLowerCase().includes(q);
-        const matchLandmark = c.landmark.toLowerCase().includes(q);
-        if (!matchId && !matchLandmark) return false;
-      }
-      return true;
+      const cat = CATEGORIES.find((x) => x.id === c.category);
+      const ward = WARDS.find((w) => w.id === c.ward);
+      return matchesSearchQuery(query, [
+        c.id,
+        c.landmark,
+        c.description,
+        c.category,
+        cat?.labelEn,
+        cat?.labelHi,
+        `ward ${c.ward}`,
+        `वार्ड ${c.ward}`,
+        ward?.nameEn,
+        ward?.nameHi,
+        c.status,
+        t.statusLabels[c.status],
+      ]);
     });
-  }, [myComplaints, statusFilter, query]);
+  }, [myComplaints, statusFilter, query, t.statusLabels]);
 
   const statusTabs: (ComplaintStatus | 'all')[] = [
     'all',

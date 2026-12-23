@@ -17,7 +17,12 @@ import {
 } from 'lucide-react';
 import { WARDS } from '../../constants';
 import { BYPASS_OTP, BYPASS_OTP_CODE, CAN_SWITCH_PORTAL } from '../../config/appFlavor';
-import { apiClient, isLiveApiEnabled } from '../../services/apiClient';
+import {
+  apiClient,
+  CitizenOtpPurpose,
+  isAccountDeletedError,
+  isLiveApiEnabled,
+} from '../../services/apiClient';
 import { UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
 
@@ -41,12 +46,15 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
     findCitizenByMobile,
     loginCitizen,
     registerCitizen,
+    recoverCitizen,
     setAppMode,
     showToast,
   } = useApp();
 
   const [authTab, setAuthTab] = useState<'login' | 'register'>(initialTab);
   const [step, setStep] = useState<'form' | 'otp'>('form');
+  const [otpPurpose, setOtpPurpose] = useState<CitizenOtpPurpose>('citizen_register');
+  const [recoverPromptMobile, setRecoverPromptMobile] = useState<string | null>(null);
   const [mobile, setMobile] = useState('');
   const [name, setName] = useState('');
   const [ward, setWard] = useState<number>(WARDS[0]?.id || 1);
@@ -61,6 +69,8 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
 
   useEffect(() => {
     setAuthTab(initialTab);
+    setOtpPurpose('citizen_register');
+    setRecoverPromptMobile(null);
     setStep('form');
     setError('');
     setOtp('');
@@ -79,22 +89,29 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
     return () => window.clearInterval(id);
   }, [step, timer]);
 
-  const switchAuthTab = (tab: 'login' | 'register') => {
+  const switchAuthTab = (tab: 'login' | 'register', preserveMobile = false) => {
     setAuthTab(tab);
+    setOtpPurpose('citizen_register');
+    setRecoverPromptMobile(null);
     setStep('form');
     setError('');
     setOtp('');
     setSessionOtp('');
-    setMobile('');
+    if (!preserveMobile) {
+      setMobile('');
+    }
     setName('');
     setPin('');
     setConfirmPin('');
     setShowPin(false);
   };
 
-  const dispatchOtp = async (cleanedMobile: string) => {
+  const dispatchOtp = async (
+    cleanedMobile: string,
+    purpose: CitizenOtpPurpose = 'citizen_register'
+  ) => {
     if (isLiveApiEnabled()) {
-      const res = await apiClient.sendCitizenOtp(cleanedMobile, 'citizen_register');
+      const res = await apiClient.sendCitizenOtp(cleanedMobile, purpose);
       if (res.devOtp) {
         setSessionOtp(res.devOtp);
         showToast(
@@ -130,6 +147,8 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
       return;
     }
 
+    setRecoverPromptMobile(null);
+
     // Login uses mobile + PIN directly (never OTP)
     if (authTab === 'login') {
       if (!/^\d{4}$/.test(cleanPin)) {
@@ -150,11 +169,20 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
         }
 
         const res = loginCitizen(cleaned, cleanPin);
-        if (!res.ok && res.error) {
-          setError(res.error);
+        if (!res.ok) {
+          if (res.deletedAccount) {
+            setRecoverPromptMobile(cleaned);
+          } else if (res.error) {
+            setError(res.error);
+          }
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : t.errInvalidCitizenPin);
+        if (isAccountDeletedError(err)) {
+          setRecoverPromptMobile(cleaned);
+          setError('');
+        } else {
+          setError(err instanceof Error ? err.message : t.errInvalidCitizenPin);
+        }
       } finally {
         setIsSubmitting(false);
       }
@@ -183,6 +211,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
     setIsSubmitting(true);
     try {
       setMobile(cleaned);
+      setOtpPurpose('citizen_register');
 
       if (BYPASS_OTP) {
         if (!isLiveApiEnabled()) {
@@ -197,6 +226,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
             name: name.trim(),
             wardId: ward,
             pin: cleanPin,
+            purpose: 'citizen_register',
           });
           registerCitizen(verifiedCitizen.mobile, verifiedCitizen.name, verifiedCitizen.ward, cleanPin);
           return;
@@ -209,7 +239,62 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
         }
       }
 
-      await dispatchOtp(cleaned);
+      await dispatchOtp(cleaned, 'citizen_register');
+      setStep('otp');
+      setTimer(30);
+      setOtp('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t.errInvalidMobile);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleStartRecovery = async () => {
+    const cleaned = (recoverPromptMobile || mobile).replace(/\D/g, '');
+    if (!/^[6-9]\d{9}$/.test(cleaned)) {
+      setError(t.errInvalidMobile);
+      return;
+    }
+
+    const recoveryPin = /^\d{4}$/.test(pin.trim()) ? pin.trim() : undefined;
+    setError('');
+    setIsSubmitting(true);
+    try {
+      setMobile(cleaned);
+      setOtpPurpose('citizen_recover');
+
+      if (BYPASS_OTP) {
+        if (!isLiveApiEnabled()) {
+          const res = recoverCitizen(cleaned, recoveryPin);
+          if (!res.ok && res.error) {
+            setError(res.error);
+          }
+          return;
+        }
+
+        try {
+          const recoveredCitizen = await apiClient.verifyCitizenOtp({
+            mobile: cleaned,
+            otp: BYPASS_OTP_CODE,
+            ...(recoveryPin ? { pin: recoveryPin } : {}),
+            purpose: 'citizen_recover',
+          });
+          recoverCitizen(recoveredCitizen.mobile, recoveryPin, {
+            name: recoveredCitizen.name,
+            ward: recoveredCitizen.ward,
+          });
+          return;
+        } catch (bypassErr) {
+          const msg = bypassErr instanceof Error ? bypassErr.message : '';
+          if (!msg.toLowerCase().includes('otp expired or not requested')) {
+            throw bypassErr;
+          }
+        }
+      }
+
+      await dispatchOtp(cleaned, 'citizen_recover');
+      setRecoverPromptMobile(null);
       setStep('otp');
       setTimer(30);
       setOtp('');
@@ -225,7 +310,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
     setIsSubmitting(true);
     setError('');
     try {
-      await dispatchOtp(mobile);
+      await dispatchOtp(mobile, otpPurpose);
       setTimer(30);
     } catch (err) {
       setError(err instanceof Error ? err.message : t.errInvalidOtp);
@@ -250,11 +335,25 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
         const verifiedCitizen = await apiClient.verifyCitizenOtp({
           mobile,
           otp: cleanOtp,
-          name: name.trim(),
-          wardId: ward,
-          pin: cleanPin,
+          purpose: otpPurpose,
+          ...(otpPurpose === 'citizen_register'
+            ? { name: name.trim(), wardId: ward, pin: cleanPin }
+            : /^\d{4}$/.test(cleanPin)
+            ? { pin: cleanPin }
+            : {}),
         });
-        registerCitizen(verifiedCitizen.mobile, verifiedCitizen.name, verifiedCitizen.ward, cleanPin);
+        if (verifiedCitizen.recovered || otpPurpose === 'citizen_recover') {
+          recoverCitizen(
+            verifiedCitizen.mobile,
+            /^\d{4}$/.test(cleanPin) ? cleanPin : undefined,
+            {
+              name: verifiedCitizen.name,
+              ward: verifiedCitizen.ward,
+            }
+          );
+        } else {
+          registerCitizen(verifiedCitizen.mobile, verifiedCitizen.name, verifiedCitizen.ward, cleanPin);
+        }
         return;
       }
 
@@ -263,7 +362,14 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
         return;
       }
 
-      registerCitizen(mobile, name.trim(), ward, cleanPin);
+      if (otpPurpose === 'citizen_recover') {
+        const res = recoverCitizen(mobile, /^\d{4}$/.test(cleanPin) ? cleanPin : undefined);
+        if (!res.ok && res.error) {
+          setError(res.error);
+        }
+      } else {
+        registerCitizen(mobile, name.trim(), ward, cleanPin);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : t.errInvalidOtp);
     } finally {
@@ -334,7 +440,9 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
               </h1>
               <p className="text-xs text-[var(--mnp-text-muted)] max-w-[280px] mx-auto leading-relaxed">
                 {step === 'otp'
-                  ? `${t.otpSentTo} +91 ${mobile}`
+                  ? otpPurpose === 'citizen_recover'
+                    ? `${t.recoverOtpSubtitle} +91 ${mobile}`
+                    : `${t.otpSentTo} +91 ${mobile}`
                   : authTab === 'login'
                   ? t.citizenLoginHint
                   : t.citizenRegisterHint}
@@ -389,6 +497,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                   onChange={(e) => {
                     setMobile(e.target.value.replace(/\D/g, ''));
                     setError('');
+                    setRecoverPromptMobile(null);
                   }}
                   placeholder={t.mobilePlaceholder}
                   aria-label={t.mobilePlaceholder}
@@ -492,6 +601,43 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 </p>
               )}
 
+              {recoverPromptMobile && (
+                <div
+                  role="region"
+                  aria-label={t.accountDeletedNoticeTitle}
+                  className="rounded-[12px] border border-[var(--mnp-primary)]/35 bg-[var(--mnp-primary-soft)] p-3.5 space-y-2.5"
+                >
+                  <div className="space-y-1">
+                    <p className="text-xs font-bold text-[var(--mnp-primary)]">
+                      {t.accountDeletedNoticeTitle}
+                    </p>
+                    <p className="text-[11px] text-[var(--mnp-text-secondary)] leading-relaxed">
+                      {t.accountDeletedNoticeBody}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={handleStartRecovery}
+                      className={`${UI.btnPrimary} min-h-[42px] px-3 text-xs flex items-center justify-center gap-1.5 disabled:opacity-60`}
+                    >
+                      <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t.recoverAccountBtn}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={() => switchAuthTab('register', true)}
+                      className={`${UI.btnOutline} min-h-[42px] px-3 text-xs flex items-center justify-center gap-1.5 disabled:opacity-60`}
+                    >
+                      <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t.createNewAccountBtn}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <button
                 type="submit"
                 disabled={isSubmitting}
@@ -538,6 +684,43 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 <p className={UI.errorText} role="alert">
                   {error}
                 </p>
+              )}
+
+              {recoverPromptMobile && (
+                <div
+                  role="region"
+                  aria-label={t.accountDeletedNoticeTitle}
+                  className="rounded-[12px] border border-[var(--mnp-primary)]/35 bg-[var(--mnp-primary-soft)] p-3.5 space-y-2.5"
+                >
+                  <div className="space-y-1">
+                    <p className="text-xs font-bold text-[var(--mnp-primary)]">
+                      {t.accountDeletedNoticeTitle}
+                    </p>
+                    <p className="text-[11px] text-[var(--mnp-text-secondary)] leading-relaxed">
+                      {t.accountDeletedNoticeBody}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={handleStartRecovery}
+                      className={`${UI.btnPrimary} min-h-[42px] px-3 text-xs flex items-center justify-center gap-1.5 disabled:opacity-60`}
+                    >
+                      <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t.recoverAccountBtn}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={() => switchAuthTab('register', true)}
+                      className={`${UI.btnOutline} min-h-[42px] px-3 text-xs flex items-center justify-center gap-1.5 disabled:opacity-60`}
+                    >
+                      <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t.createNewAccountBtn}</span>
+                    </button>
+                  </div>
+                </div>
               )}
 
               <button

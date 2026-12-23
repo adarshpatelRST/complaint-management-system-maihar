@@ -173,14 +173,22 @@ async function amplifyRpc<T>(fnName: string, body: Record<string, unknown> = {})
 
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({}));
-    const msg = errBody.message || errBody.error || `RPC ${fnName} failed (${res.status})`;
+    const rawMsg = errBody.message || errBody.error || `RPC ${fnName} failed (${res.status})`;
     if (
       errBody.code === '28000' ||
-      String(msg).toLowerCase().includes('invalid or expired session')
+      String(rawMsg).toLowerCase().includes('invalid or expired session')
     ) {
       setTokens(null);
     }
-    throw new Error(msg);
+    const err = new Error(String(rawMsg).replace(/\s*\[ACCOUNT_DELETED\]/g, '').trim()) as Error & {
+      code?: string;
+    };
+    if (String(rawMsg).includes('[ACCOUNT_DELETED]')) {
+      err.code = 'ACCOUNT_DELETED';
+    } else if (errBody.code) {
+      err.code = String(errBody.code);
+    }
+    throw err;
   }
 
   return (await res.json()) as T;
@@ -236,15 +244,34 @@ async function apiRequest<T>(
 
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({}));
-    throw new Error(errBody.error || `API request failed (${res.status})`);
+    const rawMsg = errBody.error || `API request failed (${res.status})`;
+    const err = new Error(String(rawMsg).replace(/\s*\[ACCOUNT_DELETED\]/g, '').trim()) as Error & {
+      code?: string;
+    };
+    if (errBody.code === 'ACCOUNT_DELETED' || String(rawMsg).includes('[ACCOUNT_DELETED]')) {
+      err.code = 'ACCOUNT_DELETED';
+    } else if (errBody.code) {
+      err.code = String(errBody.code);
+    }
+    throw err;
   }
 
   return (await res.json()) as T;
 }
 
+export type CitizenOtpPurpose = 'citizen_register' | 'citizen_recover';
+
+export function isAccountDeletedError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const record = err as { code?: unknown; message?: unknown };
+  if (record.code === 'ACCOUNT_DELETED') return true;
+  const msg = typeof record.message === 'string' ? record.message.toLowerCase() : '';
+  return msg.includes('account_deleted') || msg.includes('account was deleted');
+}
+
 export const apiClient = {
   // Auth - Citizen
-  sendCitizenOtp(mobile: string, purpose: 'citizen_register' = 'citizen_register') {
+  sendCitizenOtp(mobile: string, purpose: CitizenOtpPurpose = 'citizen_register') {
     if (isAmplifyBackendMode()) {
       return amplifyRpc<{
         ok: boolean;
@@ -265,11 +292,14 @@ export const apiClient = {
     name?: string;
     wardId?: number;
     pin?: string;
+    purpose?: CitizenOtpPurpose;
   }) {
+    const purpose = payload.purpose ?? 'citizen_register';
     const data = isAmplifyBackendMode()
       ? await amplifyRpc<{
         accessToken: string;
         refreshToken: string;
+        recovered?: boolean;
         citizen: CitizenProfile & { id: string };
       }>('rpc_citizen_otp_verify', {
         p_mobile: payload.mobile,
@@ -277,21 +307,23 @@ export const apiClient = {
         p_name: payload.name ?? null,
         p_ward_id: payload.wardId ?? null,
         p_pin: payload.pin ?? null,
+        p_purpose: purpose,
       })
       : await apiRequest<{
         accessToken: string;
         refreshToken: string;
+        recovered?: boolean;
         citizen: CitizenProfile & { id: string };
       }>('/auth/citizen/otp/verify', {
         method: 'POST',
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, purpose }),
       });
     setTokens({
       accessToken: data.accessToken,
       refreshToken: data.refreshToken,
       userType: 'citizen',
     });
-    return data.citizen;
+    return { ...data.citizen, recovered: Boolean(data.recovered) };
   },
 
   async loginCitizenWithPin(mobile: string, pin: string) {

@@ -386,6 +386,13 @@ export interface Translations {
   errCitizenPinMismatch: string;
   errCitizenNotFound: string;
   errCitizenAlreadyExists: string;
+  accountDeletedNoticeTitle: string;
+  accountDeletedNoticeBody: string;
+  recoverAccountBtn: string;
+  createNewAccountBtn: string;
+  accountRecoveredTitle: string;
+  accountRecoveredBody: string;
+  recoverOtpSubtitle: string;
   quickDemoCitizens: string;
   switchToEmployeeLogin: string;
   switchToCitizenLogin: string;
@@ -862,6 +869,13 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     errCitizenPinMismatch: 'दोनों पिन मेल नहीं खा रहे हैं। कृपया एक जैसा 4 अंकों का पिन दर्ज करें।',
     errCitizenNotFound: 'यह मोबाइल नंबर पंजीकृत नहीं है। कृपया "नया पंजीकरण" टैब से खाता बनाएं।',
     errCitizenAlreadyExists: 'यह मोबाइल नंबर पहले से पंजीकृत है। कृपया अपने पिन से "नागरिक लॉगिन" करें।',
+    accountDeletedNoticeTitle: 'यह खाता पहले हटाया जा चुका है',
+    accountDeletedNoticeBody: 'आप OTP सत्यापन से अपना पुराना खाता पुनर्स्थापित कर सकते हैं या इसी मोबाइल नंबर से नया खाता बना सकते हैं।',
+    recoverAccountBtn: 'हटाया गया खाता पुनर्स्थापित करें',
+    createNewAccountBtn: 'नया खाता बनाएं',
+    accountRecoveredTitle: 'खाता पुनर्स्थापित',
+    accountRecoveredBody: 'आपका नागरिक खाता सफलतापूर्वक पुनः सक्रिय कर दिया गया है।',
+    recoverOtpSubtitle: 'खाता पुनर्स्थापित करने के लिए OTP दर्ज करें:',
     quickDemoCitizens: '',
     switchToEmployeeLogin: 'कर्मचारी / अधिकारी / एडमिन लॉगिन पर जाएं',
     switchToCitizenLogin: 'नागरिक लॉगिन पर वापस जाएं',
@@ -1429,6 +1443,13 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     errCitizenPinMismatch: 'PIN and Confirm PIN do not match.',
     errCitizenNotFound: 'Mobile number not registered. Please use the Sign Up tab to register.',
     errCitizenAlreadyExists: 'This mobile number is already registered. Please log in with your PIN.',
+    accountDeletedNoticeTitle: 'This account was previously deleted',
+    accountDeletedNoticeBody: 'You can recover your previous account with OTP verification or register a new account using this mobile number.',
+    recoverAccountBtn: 'Recover Deleted Account',
+    createNewAccountBtn: 'Create New Account',
+    accountRecoveredTitle: 'Account Recovered',
+    accountRecoveredBody: 'Your citizen account has been reactivated successfully.',
+    recoverOtpSubtitle: 'Verify OTP to restore your deleted account for',
     quickDemoCitizens: '',
     switchToEmployeeLogin: 'Go to Employee / Officer / Admin Login',
     switchToCitizenLogin: 'Back to Citizen Login',

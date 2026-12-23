@@ -341,12 +341,18 @@ interface AppContextValue extends PersistedState {
 
   // Citizen Auth
   findCitizenByMobile: (mobile: string) => CitizenAccount | undefined;
+  findDeletedCitizenByMobile: (mobile: string) => CitizenAccount | undefined;
   loginCitizen: (
     mobile: string,
     pin?: string,
     syncedCitizen?: { name: string; ward: number }
-  ) => { ok: boolean; error?: string };
+  ) => { ok: boolean; error?: string; deletedAccount?: boolean };
   registerCitizen: (mobile: string, name: string, ward: number, pin?: string) => void;
+  recoverCitizen: (
+    mobile: string,
+    pin?: string,
+    syncedCitizen?: { name: string; ward: number }
+  ) => { ok: boolean; error?: string };
   completeOnboarding: (mobile: string, name: string, ward: number, pin?: string) => void;
   signOutCitizen: () => void;
   deleteCitizenAccount: () => Promise<void>;
@@ -491,7 +497,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         apiClient.getAdminJcbBookings().catch(() => null),
       ]);
       const stillHasToken = Boolean(getTokens());
-      setState((prev) => {
+      setState((prev: any) => {
         if (!stillHasToken) {
           return {
             ...prev,
@@ -505,10 +511,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : prev.employees;
         if (restoredEmp) {
           const exists = nextEmployees.some(
-            (e) => e.id === restoredEmp.id || e.empCode === restoredEmp.empCode
+            (e: Employee) => e.id === restoredEmp.id || e.empCode === restoredEmp.empCode
           );
           nextEmployees = exists
-            ? nextEmployees.map((e) =>
+            ? nextEmployees.map((e: Employee) =>
                 e.id === restoredEmp.id || e.empCode === restoredEmp.empCode
                   ? { ...e, ...restoredEmp }
                   : e
@@ -698,14 +704,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const findCitizenByMobile = (mobile: string) => {
     const cleaned = mobile.replace(/\D/g, '');
-    return state.citizens.find((c) => c.mobile === cleaned);
+    return state.citizens.find((c) => c.mobile === cleaned && !c.deletedAt);
+  };
+
+  const findDeletedCitizenByMobile = (mobile: string) => {
+    const cleaned = mobile.replace(/\D/g, '');
+    return state.citizens.find((c) => c.mobile === cleaned && Boolean(c.deletedAt));
   };
 
   const loginCitizen = (
     mobile: string,
     pin?: string,
     syncedCitizen?: { name: string; ward: number }
-  ): { ok: boolean; error?: string } => {
+  ): { ok: boolean; error?: string; deletedAccount?: boolean } => {
     const cleaned = mobile.replace(/\D/g, '');
     if (syncedCitizen) {
       const cleanName = syncedCitizen.name.trim() || DEFAULT_CITIZEN_NAME;
@@ -714,7 +725,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const nextCitizens = exists
           ? prev.citizens.map((c) =>
             c.mobile === cleaned
-              ? { ...c, name: cleanName, ward: syncedCitizen.ward, ...(pin ? { pin } : {}) }
+              ? {
+                  ...c,
+                  name: cleanName,
+                  ward: syncedCitizen.ward,
+                  deletedAt: undefined,
+                  ...(pin ? { pin } : {}),
+                }
               : c
           )
           : [
@@ -753,8 +770,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { ok: true };
     }
 
-    const found = state.citizens.find((c) => c.mobile === cleaned);
+    const found = state.citizens.find((c) => c.mobile === cleaned && !c.deletedAt);
     if (!found) {
+      const deleted = state.citizens.find((c) => c.mobile === cleaned && Boolean(c.deletedAt));
+      if (deleted) {
+        return {
+          ok: false,
+          deletedAccount: true,
+          error: TRANSLATIONS[state.language].accountDeletedNoticeTitle,
+        };
+      }
       return { ok: false, error: TRANSLATIONS[state.language].errCitizenNotFound };
     }
     if (found.pin && found.pin !== (pin || '').trim()) {
@@ -797,7 +822,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const exists = prev.citizens.some((c) => c.mobile === cleaned);
       const nextCitizens = exists
         ? prev.citizens.map((c) =>
-          c.mobile === cleaned ? { ...c, name: cleanName, ward, ...(pin ? { pin } : {}) } : c
+          c.mobile === cleaned
+            ? {
+                ...c,
+                name: cleanName,
+                ward,
+                registeredAt: new Date().toISOString(),
+                deletedAt: undefined,
+                ...(pin ? { pin } : {}),
+              }
+            : c
         )
         : [
           ...prev.citizens,
@@ -834,6 +868,74 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const recoverCitizen = (
+    mobile: string,
+    pin?: string,
+    syncedCitizen?: { name: string; ward: number }
+  ): { ok: boolean; error?: string } => {
+    const cleaned = mobile.replace(/\D/g, '');
+    const deleted = state.citizens.find((c) => c.mobile === cleaned && Boolean(c.deletedAt));
+    const resolvedName = syncedCitizen?.name?.trim() || deleted?.name;
+    const resolvedWard = syncedCitizen?.ward ?? deleted?.ward;
+    if (!resolvedName || !resolvedWard) {
+      return { ok: false, error: TRANSLATIONS[state.language].errCitizenNotFound };
+    }
+    const cleanPin = pin?.trim();
+    setState((prev) => {
+      const exists = prev.citizens.some((c) => c.mobile === cleaned);
+      const nextCitizens = exists
+        ? prev.citizens.map((c) =>
+          c.mobile === cleaned
+            ? {
+                ...c,
+                name: resolvedName,
+                ward: resolvedWard,
+                deletedAt: undefined,
+                ...(cleanPin ? { pin: cleanPin } : {}),
+              }
+            : c
+        )
+        : [
+          ...prev.citizens,
+          {
+            mobile: cleaned,
+            name: resolvedName,
+            ward: resolvedWard,
+            ...(cleanPin ? { pin: cleanPin } : {}),
+            registeredAt: new Date().toISOString(),
+          },
+        ];
+      return {
+        ...prev,
+        citizens: nextCitizens,
+        citizen: {
+          isAuthenticated: true,
+          mobile: cleaned,
+          name: resolvedName,
+          ward: resolvedWard,
+        },
+      };
+    });
+    pushNotification(
+      'खाता पुनर्स्थापित',
+      'Account Recovered',
+      `आपका नागरिक खाता (${resolvedName}) पुनः सक्रिय कर दिया गया है।`,
+      `Your citizen account (${resolvedName}) has been reactivated.`,
+      'SMS',
+      undefined,
+      cleaned
+    );
+    showToast(
+      TRANSLATIONS[state.language].accountRecoveredTitle,
+      TRANSLATIONS[state.language].accountRecoveredBody,
+      'Info'
+    );
+    if (isLiveApiEnabled() && getTokens()) {
+      void syncLiveCitizenData();
+    }
+    return { ok: true };
+  };
+
   const completeOnboarding = (mobile: string, name: string, ward: number, pin?: string) => {
     registerCitizen(mobile, name, ward, pin);
   };
@@ -867,7 +969,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         name: isLiveApiEnabled() ? '' : DEFAULT_CITIZEN_NAME,
         ward: DEFAULT_CITIZEN_WARD,
       },
-      citizens: prev.citizens.filter((c) => c.mobile !== targetMobile),
+      citizens: prev.citizens.map((c) =>
+        c.mobile === targetMobile ? { ...c, deletedAt: new Date().toISOString() } : c
+      ),
       complaints: prev.complaints.filter((c) => c.mobile !== targetMobile),
       waterTankerBookings: prev.waterTankerBookings.filter((b) => b.citizenMobile !== targetMobile),
       jcbBookings: prev.jcbBookings.filter((b) => b.citizenMobile !== targetMobile),
@@ -1943,6 +2047,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ...prev,
             achievements: prev.achievements.map((a) => (a.id === id ? { ...a, ...nextPatch } : a)),
           }));
+          try {
+            const fresh = await apiClient.getMunicipalWorks();
+            setState((prev) => ({
+              ...prev,
+              achievements: sortByCreatedDesc(fresh.works),
+            }));
+          } catch (refreshErr) {
+            showToast(
+              state.language === 'hi' ? 'कार्य सूची रीफ्रेश विफल' : 'Work Refresh Failed',
+              refreshErr instanceof Error ? refreshErr.message : undefined,
+              'Info'
+            );
+          }
           showToast(
             state.language === 'hi' ? 'कार्य अपडेट हुआ' : 'Work Updated',
             state.language === 'hi' ? 'नगरपालिका कार्य विवरण अद्यतित किया गया' : 'Municipal work updated successfully',
@@ -2103,6 +2220,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ...prev,
             news: prev.news.map((n) => (n.id === id ? { ...n, ...nextPatch } : n)),
           }));
+          try {
+            const fresh = await apiClient.getCityNews();
+            setState((prev) => ({
+              ...prev,
+              news: sortByCreatedDesc(fresh.news),
+            }));
+          } catch (refreshErr) {
+            showToast(
+              state.language === 'hi' ? 'समाचार सूची रीफ्रेश विफल' : 'News Refresh Failed',
+              refreshErr instanceof Error ? refreshErr.message : undefined,
+              'Info'
+            );
+          }
           showToast(
             state.language === 'hi' ? 'समाचार अपडेट हुआ' : 'News Updated',
             state.language === 'hi' ? 'समाचार विवरण अद्यतित किया गया' : 'News article updated successfully',
@@ -2197,8 +2327,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setOfficerRole,
       setActiveStaffId,
       findCitizenByMobile,
+      findDeletedCitizenByMobile,
       loginCitizen,
       registerCitizen,
+      recoverCitizen,
       completeOnboarding,
       signOutCitizen,
       deleteCitizenAccount,

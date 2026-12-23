@@ -27,30 +27,10 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
 import { AchievementItem, ComplaintCategoryId, NewsItem, Notice, OfficerRole } from '../../types';
-import { formatClockTimeLabels, formatDate, formatLocalDateInput, getNewsDisplayTime } from '../../utils/format';
+import { formatClockTimeLabels, formatDate, formatLocalDateInput, getNewsDisplayTime, matchesSearchQuery } from '../../utils/format';
 import { OfficerComplaintDetail } from './OfficerComplaintDetail';
 
 type AdminTab = 'employees' | 'works' | 'news' | 'notices' | 'live_feeds' | 'city_info' | 'requests';
-
-const normalizeSearchText = (value: string): string =>
-  value.trim().toLowerCase().replace(/\s+/g, ' ');
-
-const matchesSearchQuery = (
-  query: string,
-  searchableValues: Array<string | number | undefined>
-): boolean => {
-  const normalizedQuery = normalizeSearchText(query);
-  if (!normalizedQuery) return true;
-
-  const searchableText = searchableValues
-    .filter((value): value is string | number => value !== undefined)
-    .map((value) => normalizeSearchText(String(value)))
-    .join(' ');
-
-  return normalizedQuery
-    .split(' ')
-    .every((term) => searchableText.includes(term));
-};
 
 export const AdminPortalView: React.FC = () => {
   const {

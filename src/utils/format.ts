@@ -102,6 +102,28 @@ export function getMapsPinUrl(lat: number, lng: number): string {
   return `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(5)},${lng.toFixed(5)}`;
 }
 
+export function normalizeSearchText(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+export function matchesSearchQuery(
+  query: string,
+  searchableValues: Array<string | number | undefined | null>
+): boolean {
+  const normalizedQuery = normalizeSearchText(query);
+  if (!normalizedQuery) return true;
+
+  const searchableText = searchableValues
+    .filter((value): value is string | number => value !== undefined && value !== null)
+    .map((value) => normalizeSearchText(String(value)))
+    .filter(Boolean)
+    .join(' ');
+
+  return normalizedQuery
+    .split(' ')
+    .every((term) => searchableText.includes(term));
+}
+
 // Resize uploaded image to max 800px wide JPEG data URL so it fits cleanly inside localStorage
 export function resizeImageFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {

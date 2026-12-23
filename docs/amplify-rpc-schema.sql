@@ -34,11 +34,63 @@ CREATE TABLE IF NOT EXISTS app_sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_app_sessions_user ON app_sessions (user_id, expires_at DESC);
 
--- Ensure citizens has pin_hash column on already-initialized databases.
+-- Ensure citizens has pin_hash, partial unique mobile index for active accounts,
+-- and 'citizen_recover' OTP purpose on already-initialized databases.
 DO $$
+DECLARE
+  v_con RECORD;
+  v_idx RECORD;
 BEGIN
   IF to_regclass('public.citizens') IS NOT NULL THEN
     ALTER TABLE citizens ADD COLUMN IF NOT EXISTS pin_hash TEXT;
+    ALTER TABLE citizens DROP CONSTRAINT IF EXISTS citizens_mobile_key;
+    FOR v_con IN
+      SELECT con.conname
+      FROM pg_constraint con
+      JOIN pg_class rel ON rel.oid = con.conrelid
+      JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
+      WHERE nsp.nspname = 'public'
+        AND rel.relname = 'citizens'
+        AND con.contype = 'u'
+        AND array_length(con.conkey, 1) = 1
+        AND EXISTS (
+          SELECT 1 FROM pg_attribute att
+          WHERE att.attrelid = rel.oid AND att.attnum = con.conkey[1] AND att.attname = 'mobile'
+        )
+    LOOP
+      EXECUTE format('ALTER TABLE public.citizens DROP CONSTRAINT IF EXISTS %I', v_con.conname);
+    END LOOP;
+
+    FOR v_idx IN
+      SELECT idx.relname AS index_name
+      FROM pg_index i
+      JOIN pg_class tbl ON tbl.oid = i.indrelid
+      JOIN pg_class idx ON idx.oid = i.indexrelid
+      JOIN pg_namespace nsp ON nsp.oid = tbl.relnamespace
+      WHERE nsp.nspname = 'public'
+        AND tbl.relname = 'citizens'
+        AND i.indisunique
+        AND i.indpred IS NULL
+        AND i.indnatts = 1
+        AND EXISTS (
+          SELECT 1 FROM pg_attribute att
+          WHERE att.attrelid = tbl.oid AND att.attnum = i.indkey[0] AND att.attname = 'mobile'
+        )
+    LOOP
+      EXECUTE format('DROP INDEX IF EXISTS public.%I', v_idx.index_name);
+    END LOOP;
+
+    DROP INDEX IF EXISTS public.idx_citizens_mobile_active;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_citizens_active_mobile
+      ON citizens (mobile)
+      WHERE deleted_at IS NULL;
+  END IF;
+
+  IF to_regclass('public.otp_sessions') IS NOT NULL THEN
+    ALTER TABLE otp_sessions DROP CONSTRAINT IF EXISTS otp_sessions_purpose_check;
+    ALTER TABLE otp_sessions
+      ADD CONSTRAINT otp_sessions_purpose_check
+      CHECK (purpose IN ('citizen_login', 'citizen_register', 'citizen_recover', 'officer_reset'));
   END IF;
 END $$;
 
@@ -415,22 +467,39 @@ SET search_path = public
 AS $$
 DECLARE
   v_mobile TEXT;
+  v_purpose TEXT;
   v_bypass BOOLEAN;
   v_code TEXT;
   v_pin_hash TEXT;
+  v_active_found BOOLEAN := FALSE;
+  v_deleted_found BOOLEAN := FALSE;
 BEGIN
   v_mobile := regexp_replace(COALESCE(p_mobile, ''), '\D', '', 'g');
   IF v_mobile !~ '^[6-9]\d{9}$' THEN
     RAISE EXCEPTION 'Valid 10-digit Indian mobile number required' USING ERRCODE = '22023';
   END IF;
 
-  IF COALESCE(p_purpose, 'citizen_register') <> 'citizen_register' THEN
-    RAISE EXCEPTION 'Login uses your 4-digit PIN. OTP is only used during sign up.' USING ERRCODE = '22023';
+  v_purpose := COALESCE(NULLIF(trim(p_purpose), ''), 'citizen_register');
+  IF v_purpose NOT IN ('citizen_register', 'citizen_recover') THEN
+    RAISE EXCEPTION 'Login uses your 4-digit PIN. OTP is only used during sign up or account recovery.' USING ERRCODE = '22023';
   END IF;
 
-  SELECT pin_hash INTO v_pin_hash FROM citizens WHERE mobile = v_mobile AND deleted_at IS NULL;
-  IF FOUND AND v_pin_hash IS NOT NULL THEN
-    RAISE EXCEPTION 'This mobile number is already registered. Please login with your PIN.' USING ERRCODE = '23505';
+  SELECT pin_hash INTO v_pin_hash FROM citizens WHERE mobile = v_mobile AND deleted_at IS NULL LIMIT 1;
+  v_active_found := FOUND;
+
+  IF v_purpose = 'citizen_register' THEN
+    IF v_active_found AND v_pin_hash IS NOT NULL THEN
+      RAISE EXCEPTION 'This mobile number is already registered. Please login with your PIN.' USING ERRCODE = '23505';
+    END IF;
+  ELSE
+    IF v_active_found AND v_pin_hash IS NOT NULL THEN
+      RAISE EXCEPTION 'This mobile number already has an active account. Please login with your PIN.' USING ERRCODE = '23505';
+    END IF;
+    SELECT EXISTS (SELECT 1 FROM citizens WHERE mobile = v_mobile AND deleted_at IS NOT NULL)
+      INTO v_deleted_found;
+    IF NOT v_deleted_found THEN
+      RAISE EXCEPTION 'No deleted account found for this mobile number. Please sign up first.' USING ERRCODE = 'P0002';
+    END IF;
   END IF;
 
   SELECT otp_bypass_enabled, otp_bypass_code INTO v_bypass, v_code
@@ -450,13 +519,15 @@ END;
 $$;
 
 DROP FUNCTION IF EXISTS public.rpc_citizen_otp_verify(text, text, text, integer);
+DROP FUNCTION IF EXISTS public.rpc_citizen_otp_verify(text, text, text, integer, text);
 
 CREATE OR REPLACE FUNCTION public.rpc_citizen_otp_verify(
   p_mobile TEXT,
   p_otp TEXT,
   p_name TEXT DEFAULT NULL,
   p_ward_id INTEGER DEFAULT NULL,
-  p_pin TEXT DEFAULT NULL
+  p_pin TEXT DEFAULT NULL,
+  p_purpose TEXT DEFAULT 'citizen_register'
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -465,10 +536,12 @@ SET search_path = public
 AS $$
 DECLARE
   v_mobile TEXT;
+  v_purpose TEXT;
   v_pin TEXT;
   v_bypass BOOLEAN;
   v_code TEXT;
   v_citizen citizens%ROWTYPE;
+  v_recovered BOOLEAN := FALSE;
   v_token TEXT;
   v_sess_rec otp_sessions%ROWTYPE;
 BEGIN
@@ -477,8 +550,16 @@ BEGIN
     RAISE EXCEPTION 'Valid 10-digit Indian mobile number required' USING ERRCODE = '22023';
   END IF;
 
+  v_purpose := COALESCE(NULLIF(trim(COALESCE(p_purpose, '')), ''), 'citizen_register');
+  IF v_purpose NOT IN ('citizen_register', 'citizen_recover') THEN
+    RAISE EXCEPTION 'Invalid OTP verification purpose.' USING ERRCODE = '22023';
+  END IF;
+
   v_pin := trim(COALESCE(p_pin, ''));
-  IF v_pin !~ '^\d{4}$' THEN
+  IF v_purpose = 'citizen_register' AND v_pin !~ '^\d{4}$' THEN
+    RAISE EXCEPTION 'Please set a valid 4-digit PIN.' USING ERRCODE = '22023';
+  END IF;
+  IF v_pin <> '' AND v_pin !~ '^\d{4}$' THEN
     RAISE EXCEPTION 'Please set a valid 4-digit PIN.' USING ERRCODE = '22023';
   END IF;
 
@@ -508,7 +589,37 @@ BEGIN
 
   SELECT * INTO v_citizen FROM citizens WHERE mobile = v_mobile AND deleted_at IS NULL;
 
-  IF FOUND THEN
+  IF v_purpose = 'citizen_recover' THEN
+    IF FOUND AND v_citizen.pin_hash IS NOT NULL THEN
+      RAISE EXCEPTION 'This mobile number already has an active account. Please login with your PIN.' USING ERRCODE = '23505';
+    END IF;
+
+    SELECT * INTO v_citizen
+    FROM citizens
+    WHERE mobile = v_mobile AND deleted_at IS NOT NULL
+    ORDER BY deleted_at DESC NULLS LAST, updated_at DESC
+    LIMIT 1;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'No deleted account found for this mobile number. Please sign up first.' USING ERRCODE = 'P0002';
+    END IF;
+
+    IF v_pin = '' AND v_citizen.pin_hash IS NULL THEN
+      RAISE EXCEPTION 'Please set a valid 4-digit PIN.' USING ERRCODE = '22023';
+    END IF;
+
+    UPDATE citizens
+    SET deleted_at = NULL,
+        pin_hash = COALESCE(
+          CASE WHEN v_pin <> '' THEN crypt(v_pin, gen_salt('bf', 10)) ELSE NULL END,
+          pin_hash
+        ),
+        updated_at = NOW()
+    WHERE id = v_citizen.id
+    RETURNING * INTO v_citizen;
+
+    v_recovered := TRUE;
+  ELSIF FOUND THEN
     IF v_citizen.pin_hash IS NOT NULL THEN
       RAISE EXCEPTION 'This mobile number is already registered. Please login with your PIN.' USING ERRCODE = '23505';
     END IF;
@@ -535,6 +646,7 @@ BEGIN
   RETURN jsonb_build_object(
     'accessToken', v_token,
     'refreshToken', v_token,
+    'recovered', v_recovered,
     'citizen', jsonb_build_object(
       'id', v_citizen.id,
       'mobile', v_citizen.mobile,
@@ -574,6 +686,9 @@ BEGIN
 
   SELECT * INTO v_citizen FROM citizens WHERE mobile = v_mobile AND deleted_at IS NULL;
   IF NOT FOUND THEN
+    IF EXISTS (SELECT 1 FROM citizens WHERE mobile = v_mobile AND deleted_at IS NOT NULL) THEN
+      RAISE EXCEPTION 'This account was deleted. Recover your previous account or sign up again. [ACCOUNT_DELETED]' USING ERRCODE = 'P0002';
+    END IF;
     RAISE EXCEPTION 'Mobile number not registered. Please sign up first.' USING ERRCODE = 'P0002';
   END IF;
 
@@ -1896,7 +2011,7 @@ DECLARE
     'rpc_upload_media(text,text,text,text,text)',
     'rpc_get_media_batch(uuid[])',
     'rpc_citizen_otp_send(text,text)',
-    'rpc_citizen_otp_verify(text,text,text,integer,text)',
+    'rpc_citizen_otp_verify(text,text,text,integer,text,text)',
     'rpc_citizen_pin_login(text,text)',
     'rpc_citizen_me(text)',
     'rpc_citizen_update_profile(text,text,integer)',
