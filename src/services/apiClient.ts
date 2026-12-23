@@ -792,8 +792,10 @@ export const apiClient = {
   },
 
   updateWork(id: string, patch: Partial<AchievementItem>) {
+    const hasKeyMetric = Object.prototype.hasOwnProperty.call(patch, 'keyMetric');
     const payload = {
       ...patch,
+      ...(hasKeyMetric ? { keyMetric: patch.keyMetric ?? null } : {}),
       ...('ward' in patch ? { ward: patch.ward ?? null } : {}),
       ...('photo' in patch ? { photo: normalizePgMediaRef(patch.photo) ?? null } : {}),
       ...('photoBefore' in patch

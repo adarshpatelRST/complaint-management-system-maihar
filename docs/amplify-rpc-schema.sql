@@ -1519,6 +1519,18 @@ BEGIN
         ELSE ward_id
       END,
       budget = COALESCE(p_patch->>'budget', budget),
+      key_metric_value = CASE
+        WHEN p_patch ? 'keyMetric' THEN NULLIF(p_patch->'keyMetric'->>'value', '')
+        ELSE key_metric_value
+      END,
+      key_metric_label_hi = CASE
+        WHEN p_patch ? 'keyMetric' THEN NULLIF(p_patch->'keyMetric'->>'labelHi', '')
+        ELSE key_metric_label_hi
+      END,
+      key_metric_label_en = CASE
+        WHEN p_patch ? 'keyMetric' THEN NULLIF(p_patch->'keyMetric'->>'labelEn', '')
+        ELSE key_metric_label_en
+      END,
       photo_before_url = CASE
         WHEN p_patch ? 'photoBefore' THEN NULLIF(trim(COALESCE(p_patch->>'photoBefore', '')), '')
         ELSE photo_before_url

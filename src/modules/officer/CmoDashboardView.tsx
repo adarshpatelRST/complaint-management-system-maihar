@@ -40,11 +40,14 @@ export const CmoDashboardView: React.FC<CmoDashboardViewProps> = ({ role = 'cmo'
       if (viewingId) {
         e.preventDefault();
         setViewingId(null);
+      } else if (activeTab === 'requests') {
+        e.preventDefault();
+        setActiveTab('analytics');
       }
     };
     window.addEventListener('mnp-officer-back', onOfficerBack);
     return () => window.removeEventListener('mnp-officer-back', onOfficerBack);
-  }, [viewingId]);
+  }, [viewingId, activeTab]);
 
   // All Requests filter state
   const [query, setQuery] = useState('');

@@ -32,6 +32,26 @@ import { OfficerComplaintDetail } from './OfficerComplaintDetail';
 
 type AdminTab = 'employees' | 'works' | 'news' | 'notices' | 'live_feeds' | 'city_info' | 'requests';
 
+const normalizeSearchText = (value: string): string =>
+  value.trim().toLowerCase().replace(/\s+/g, ' ');
+
+const matchesSearchQuery = (
+  query: string,
+  searchableValues: Array<string | number | undefined>
+): boolean => {
+  const normalizedQuery = normalizeSearchText(query);
+  if (!normalizedQuery) return true;
+
+  const searchableText = searchableValues
+    .filter((value): value is string | number => value !== undefined)
+    .map((value) => normalizeSearchText(String(value)))
+    .join(' ');
+
+  return normalizedQuery
+    .split(' ')
+    .every((term) => searchableText.includes(term));
+};
+
 export const AdminPortalView: React.FC = () => {
   const {
     language,
@@ -68,6 +88,7 @@ export const AdminPortalView: React.FC = () => {
   } = useApp();
 
   const [tab, setTab] = useState<AdminTab>('employees');
+  const [previousTab, setPreviousTab] = useState<AdminTab>('employees');
   const [viewingComplaintId, setViewingComplaintId] = useState<string | null>(null);
   const [requestFilter, setRequestFilter] = useState<'all' | 'app_issues' | 'municipal'>('all');
   const [pendingDelete, setPendingDelete] = useState<{
@@ -197,11 +218,22 @@ export const AdminPortalView: React.FC = () => {
       } else if (showNewsModal) {
         e.preventDefault();
         setShowNewsModal(false);
+      } else if (tab === 'requests') {
+        e.preventDefault();
+        setTab(previousTab === 'requests' ? 'employees' : previousTab);
       }
     };
     window.addEventListener('mnp-officer-back', onOfficerBack);
     return () => window.removeEventListener('mnp-officer-back', onOfficerBack);
-  }, [viewingComplaintId, showAddEmp, showAddNotice, showWorkModal, showNewsModal]);
+  }, [
+    viewingComplaintId,
+    showAddEmp,
+    showAddNotice,
+    showWorkModal,
+    showNewsModal,
+    tab,
+    previousTab,
+  ]);
 
   if (viewingComplaintId) {
     return (
@@ -698,7 +730,10 @@ export const AdminPortalView: React.FC = () => {
             <button
               key={item.id}
               type="button"
-              onClick={() => setTab(item.id)}
+              onClick={() => {
+                setPreviousTab(tab);
+                setTab(item.id);
+              }}
               className={`${active ? UI.chipActive : UI.chipInactive} inline-flex items-center gap-1.5`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -918,7 +953,8 @@ export const AdminPortalView: React.FC = () => {
                         {language === 'hi' ? emp.nameHi : emp.nameEn}
                       </div>
                       <div className="text-[11px] text-[var(--mnp-text-muted)] tabular-nums">
-                        {emp.empCode} · +91 {emp.mobile} · PIN: {emp.pin}
+                        {emp.empCode} · +91 {emp.mobile} 
+                        {/* · PIN: {emp.pin} */}
                       </div>
                       <div className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--mnp-primary)]">
                         <Building2 className="w-3 h-3 shrink-0" />
@@ -1324,14 +1360,12 @@ export const AdminPortalView: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 items-start">
             {achievements
               .filter((ach) => {
-                if (!searchWork.trim()) return true;
-                const q = searchWork.toLowerCase();
-                return (
-                  ach.titleHi.toLowerCase().includes(q) ||
-                  ach.titleEn.toLowerCase().includes(q) ||
-                  ach.category.toLowerCase().includes(q) ||
-                  (ach.ward && `वार्ड ${ach.ward} ward ${ach.ward}`.toLowerCase().includes(q))
-                );
+                return matchesSearchQuery(searchWork, [
+                  ach.titleHi,
+                  ach.titleEn,
+                  ach.category,
+                  ach.ward ? `वार्ड ${ach.ward} ward ${ach.ward}` : undefined,
+                ]);
               })
               .map((item) => {
                 const photo = item.photos?.[0] || item.photoAfter || item.photo || item.photoBefore;
@@ -1728,15 +1762,13 @@ export const AdminPortalView: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 items-start">
             {news
               .filter((item) => {
-                if (!searchNews.trim()) return true;
-                const q = searchNews.toLowerCase();
-                return (
-                  item.titleHi.toLowerCase().includes(q) ||
-                  item.titleEn.toLowerCase().includes(q) ||
-                  item.category.toLowerCase().includes(q) ||
-                  item.sourceDeptHi.toLowerCase().includes(q) ||
-                  item.sourceDeptEn.toLowerCase().includes(q)
-                );
+                return matchesSearchQuery(searchNews, [
+                  item.titleHi,
+                  item.titleEn,
+                  item.category,
+                  item.sourceDeptHi,
+                  item.sourceDeptEn,
+                ]);
               })
               .map((item) => {
                 const primaryNewsPhoto = item.photos?.[0] || item.photo;

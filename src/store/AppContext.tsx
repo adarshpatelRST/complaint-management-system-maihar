@@ -1873,6 +1873,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ),
             }));
           }
+          try {
+            const fresh = await apiClient.getMunicipalWorks();
+            setState((prev) => ({
+              ...prev,
+              achievements: sortByCreatedDesc(fresh.works),
+            }));
+          } catch (refreshErr) {
+            showToast(
+              state.language === 'hi' ? 'कार्य सूची रीफ्रेश विफल' : 'Work Refresh Failed',
+              refreshErr instanceof Error ? refreshErr.message : undefined,
+              'Info'
+            );
+          }
           showToast(
             state.language === 'hi' ? 'कार्य जोड़ा गया' : 'Work Added',
             state.language === 'hi' ? 'नगरपालिका कार्य सफलतापूर्वक दर्ज हुआ' : 'Municipal work recorded successfully',
@@ -2025,6 +2038,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 )
               ),
             }));
+          }
+          try {
+            const fresh = await apiClient.getCityNews();
+            setState((prev) => ({
+              ...prev,
+              news: sortByCreatedDesc(fresh.news),
+            }));
+          } catch (refreshErr) {
+            showToast(
+              state.language === 'hi' ? 'समाचार सूची रीफ्रेश विफल' : 'News Refresh Failed',
+              refreshErr instanceof Error ? refreshErr.message : undefined,
+              'Info'
+            );
           }
           showToast(
             state.language === 'hi' ? 'समाचार प्रकाशित' : 'News Published',

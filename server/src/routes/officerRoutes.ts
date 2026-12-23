@@ -331,6 +331,9 @@ officerRoutes.patch('/admin/works/:id', requireEmployeeRoles('admin'), async (re
   const hasPhotoBefore = Object.prototype.hasOwnProperty.call(b, 'photoBefore');
   const hasPhotoAfter = Object.prototype.hasOwnProperty.call(b, 'photoAfter');
   const hasPhotos = Array.isArray(b.photos);
+  const hasKeyMetric = Object.prototype.hasOwnProperty.call(b, 'keyMetric');
+  const keyMetric =
+    hasKeyMetric && b.keyMetric && typeof b.keyMetric === 'object' ? b.keyMetric : null;
   const cleanPhotos = hasPhotos
     ? (b.photos as unknown[]).map((p) => (typeof p === 'string' ? p.trim() : '')).filter(Boolean)
     : [];
@@ -354,8 +357,11 @@ officerRoutes.patch('/admin/works/:id', requireEmployeeRoles('admin'), async (re
            photos_json = CASE WHEN $16::BOOLEAN THEN $18::jsonb ELSE photos_json END,
            status_badge_hi = COALESCE($19, status_badge_hi),
            status_badge_en = COALESCE($20, status_badge_en),
+           key_metric_value = CASE WHEN $21::BOOLEAN THEN $22 ELSE key_metric_value END,
+           key_metric_label_hi = CASE WHEN $21::BOOLEAN THEN $23 ELSE key_metric_label_hi END,
+           key_metric_label_en = CASE WHEN $21::BOOLEAN THEN $24 ELSE key_metric_label_en END,
            updated_at = NOW()
-       WHERE id = $21`,
+       WHERE id = $25`,
       [
         b.titleHi || null, b.titleEn || null, b.category || null,
         b.categoryLabelHi || null, b.categoryLabelEn || null,
@@ -364,6 +370,10 @@ officerRoutes.patch('/admin/works/:id', requireEmployeeRoles('admin'), async (re
         hasPhotoBefore, b.photoBefore || null, hasPhotoAfter, b.photoAfter || null,
         hasPhotos, primaryPhoto, JSON.stringify(cleanPhotos),
         b.statusBadgeHi || null, b.statusBadgeEn || null,
+        hasKeyMetric,
+        keyMetric?.value || null,
+        keyMetric?.labelHi || null,
+        keyMetric?.labelEn || null,
         req.params.id,
       ]
     );
