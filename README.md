@@ -7,7 +7,7 @@ A bilingual (**Hindi / English**) civic grievance redressal and municipal servic
 ## Key Features
 
 ### Citizen Portal & App (`in.mp.maihar.citizen`)
-- **OTP Signup + PIN Login:** Citizens verify their 10-digit mobile number with OTP during **Sign Up** while setting a **4-digit PIN**, and sign in thereafter using Mobile + 4-digit PIN (no OTP required on login)
+- **OTP Signup + PIN Login:** Citizens verify their 10-digit mobile number with OTP during **Sign Up** while setting a **4-digit PIN**, and sign in thereafter using Mobile + 4-digit PIN (no OTP required on login).
 - **Live Camera-Only Complaint Registration:** Captures live camera evidence at the complaint site (gallery uploads disabled for civic complaints), attaches GPS coordinates, and restricts complaint tracking strictly to the logged-in citizen's own submissions.
 - **Water Tanker & JCB Bookings:** Dedicated booking flows with automatic GPS location selection and live booking status tracking.
 - **Garbage Van Tracking & City Services:** Live route view for waste collection vehicles, Maihar municipal works showcase, city news updates, official notices, Maa Sharda temple feed, helplines, and nearby civic utilities (powered by OpenStreetMap & Nominatim).
