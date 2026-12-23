@@ -18,6 +18,8 @@ export const BYPASS_OTP_CODE =
 export const API_CONFIG = {
   baseUrl: (import.meta.env.VITE_API_BASE_URL as string | undefined) || '',
   amplifyApiKey: (import.meta.env.VITE_AMPLIFY_API_KEY as string | undefined)?.trim() || '',
+  otpApiUrl:
+    (import.meta.env.VITE_OTP_API_URL as string | undefined)?.trim().replace(/\/+$/, '') || '',
   mapTileUrl:
     (import.meta.env.VITE_OSM_TILE_URL as string | undefined) ||
     'https://tile.openstreetmap.org/{z}/{x}/{y}.png',

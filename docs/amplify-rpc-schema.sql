@@ -13,12 +13,16 @@ CREATE TABLE IF NOT EXISTS app_settings (
   id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
   otp_bypass_enabled BOOLEAN NOT NULL DEFAULT TRUE,
   otp_bypass_code TEXT NOT NULL DEFAULT '123456',
+  otp_server_secret TEXT,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-INSERT INTO app_settings (id, otp_bypass_enabled, otp_bypass_code)
-VALUES (1, TRUE, '123456')
-ON CONFLICT (id) DO NOTHING;
+ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS otp_server_secret TEXT;
+
+INSERT INTO app_settings (id, otp_bypass_enabled, otp_bypass_code, otp_server_secret)
+VALUES (1, TRUE, '123456', encode(gen_random_bytes(32), 'hex'))
+ON CONFLICT (id) DO UPDATE
+SET otp_server_secret = COALESCE(app_settings.otp_server_secret, encode(gen_random_bytes(32), 'hex'));
 
 CREATE TABLE IF NOT EXISTS app_sessions (
   token TEXT PRIMARY KEY,
@@ -91,6 +95,9 @@ BEGIN
     ALTER TABLE otp_sessions
       ADD CONSTRAINT otp_sessions_purpose_check
       CHECK (purpose IN ('citizen_login', 'citizen_register', 'citizen_recover', 'officer_reset'));
+    ALTER TABLE otp_sessions ALTER COLUMN otp_hash DROP NOT NULL;
+    ALTER TABLE otp_sessions ADD COLUMN IF NOT EXISTS provider TEXT NOT NULL DEFAULT 'local';
+    ALTER TABLE otp_sessions ADD COLUMN IF NOT EXISTS external_ref TEXT;
   END IF;
 END $$;
 
@@ -585,6 +592,309 @@ BEGIN
     END IF;
 
     UPDATE otp_sessions SET verified_at = NOW() WHERE id = v_sess_rec.id;
+  END IF;
+
+  SELECT * INTO v_citizen FROM citizens WHERE mobile = v_mobile AND deleted_at IS NULL;
+
+  IF v_purpose = 'citizen_recover' THEN
+    IF FOUND AND v_citizen.pin_hash IS NOT NULL THEN
+      RAISE EXCEPTION 'This mobile number already has an active account. Please login with your PIN.' USING ERRCODE = '23505';
+    END IF;
+
+    SELECT * INTO v_citizen
+    FROM citizens
+    WHERE mobile = v_mobile AND deleted_at IS NOT NULL
+    ORDER BY deleted_at DESC NULLS LAST, updated_at DESC
+    LIMIT 1;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'No deleted account found for this mobile number. Please sign up first.' USING ERRCODE = 'P0002';
+    END IF;
+
+    IF v_pin = '' AND v_citizen.pin_hash IS NULL THEN
+      RAISE EXCEPTION 'Please set a valid 4-digit PIN.' USING ERRCODE = '22023';
+    END IF;
+
+    UPDATE citizens
+    SET deleted_at = NULL,
+        pin_hash = COALESCE(
+          CASE WHEN v_pin <> '' THEN crypt(v_pin, gen_salt('bf', 10)) ELSE NULL END,
+          pin_hash
+        ),
+        updated_at = NOW()
+    WHERE id = v_citizen.id
+    RETURNING * INTO v_citizen;
+
+    v_recovered := TRUE;
+  ELSIF FOUND THEN
+    IF v_citizen.pin_hash IS NOT NULL THEN
+      RAISE EXCEPTION 'This mobile number is already registered. Please login with your PIN.' USING ERRCODE = '23505';
+    END IF;
+
+    UPDATE citizens
+    SET name = COALESCE(NULLIF(trim(COALESCE(p_name, '')), ''), name),
+        ward_id = COALESCE(p_ward_id, ward_id),
+        pin_hash = crypt(v_pin, gen_salt('bf', 10)),
+        updated_at = NOW()
+    WHERE id = v_citizen.id
+    RETURNING * INTO v_citizen;
+  ELSE
+    IF p_name IS NULL OR length(trim(p_name)) < 2 OR p_ward_id IS NULL THEN
+      RAISE EXCEPTION 'Name and ward are required to complete sign up.' USING ERRCODE = '22023';
+    END IF;
+
+    INSERT INTO citizens (mobile, name, ward_id, pin_hash)
+    VALUES (v_mobile, trim(p_name), p_ward_id, crypt(v_pin, gen_salt('bf', 10)))
+    RETURNING * INTO v_citizen;
+  END IF;
+
+  v_token := public._app_create_session('citizen', v_citizen.id, v_citizen.mobile, NULL, NULL, NULL, v_citizen.name);
+
+  RETURN jsonb_build_object(
+    'accessToken', v_token,
+    'refreshToken', v_token,
+    'recovered', v_recovered,
+    'citizen', jsonb_build_object(
+      'id', v_citizen.id,
+      'mobile', v_citizen.mobile,
+      'name', v_citizen.name,
+      'ward', v_citizen.ward_id,
+      'isAuthenticated', TRUE
+    )
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public._app_require_otp_server(p_server_secret TEXT)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_expected TEXT;
+BEGIN
+  SELECT otp_server_secret INTO v_expected FROM app_settings WHERE id = 1;
+  IF v_expected IS NULL OR length(trim(COALESCE(p_server_secret, ''))) < 16 OR trim(p_server_secret) <> v_expected THEN
+    RAISE EXCEPTION 'Unauthorized OTP server call' USING ERRCODE = '28000';
+  END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.rpc_otp_mc_prepare(
+  p_mobile TEXT,
+  p_purpose TEXT DEFAULT 'citizen_register',
+  p_server_secret TEXT DEFAULT ''
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_mobile TEXT;
+  v_purpose TEXT;
+  v_pin_hash TEXT;
+  v_active_found BOOLEAN := FALSE;
+  v_deleted_found BOOLEAN := FALSE;
+  v_recent_count INTEGER := 0;
+  v_bypass BOOLEAN := FALSE;
+  v_code TEXT;
+BEGIN
+  PERFORM public._app_require_otp_server(p_server_secret);
+
+  v_mobile := regexp_replace(COALESCE(p_mobile, ''), '\D', '', 'g');
+  IF v_mobile !~ '^[6-9]\d{9}$' THEN
+    RAISE EXCEPTION 'Valid 10-digit Indian mobile number required' USING ERRCODE = '22023';
+  END IF;
+
+  v_purpose := COALESCE(NULLIF(trim(COALESCE(p_purpose, '')), ''), 'citizen_register');
+  IF v_purpose NOT IN ('citizen_register', 'citizen_recover') THEN
+    RAISE EXCEPTION 'Login uses your 4-digit PIN. OTP is only used during sign up or account recovery.' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT pin_hash INTO v_pin_hash FROM citizens WHERE mobile = v_mobile AND deleted_at IS NULL LIMIT 1;
+  v_active_found := FOUND;
+
+  IF v_purpose = 'citizen_register' THEN
+    IF v_active_found AND v_pin_hash IS NOT NULL THEN
+      RAISE EXCEPTION 'This mobile number is already registered. Please login with your PIN.' USING ERRCODE = '23505';
+    END IF;
+  ELSE
+    IF v_active_found AND v_pin_hash IS NOT NULL THEN
+      RAISE EXCEPTION 'This mobile number already has an active account. Please login with your PIN.' USING ERRCODE = '23505';
+    END IF;
+    SELECT EXISTS (SELECT 1 FROM citizens WHERE mobile = v_mobile AND deleted_at IS NOT NULL)
+      INTO v_deleted_found;
+    IF NOT v_deleted_found THEN
+      RAISE EXCEPTION 'No deleted account found for this mobile number. Please sign up first.' USING ERRCODE = 'P0002';
+    END IF;
+  END IF;
+
+  SELECT otp_bypass_enabled, otp_bypass_code INTO v_bypass, v_code
+  FROM app_settings WHERE id = 1;
+
+  IF COALESCE(v_bypass, FALSE) THEN
+    RETURN jsonb_build_object(
+      'ok', TRUE,
+      'bypass', TRUE,
+      'devOtp', v_code
+    );
+  END IF;
+
+  SELECT COUNT(*)::INTEGER INTO v_recent_count
+  FROM otp_sessions
+  WHERE mobile = v_mobile AND created_at > NOW() - INTERVAL '10 minutes';
+
+  IF v_recent_count >= 3 THEN
+    RAISE EXCEPTION 'Too many OTP requests. Please wait 10 minutes.' USING ERRCODE = '42900';
+  END IF;
+
+  RETURN jsonb_build_object(
+    'ok', TRUE,
+    'bypass', FALSE
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.rpc_otp_mc_record(
+  p_mobile TEXT,
+  p_purpose TEXT,
+  p_verification_id TEXT,
+  p_server_secret TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_mobile TEXT;
+  v_purpose TEXT;
+  v_id UUID;
+BEGIN
+  PERFORM public._app_require_otp_server(p_server_secret);
+
+  v_mobile := regexp_replace(COALESCE(p_mobile, ''), '\D', '', 'g');
+  v_purpose := COALESCE(NULLIF(trim(COALESCE(p_purpose, '')), ''), 'citizen_register');
+
+  INSERT INTO otp_sessions (mobile, purpose, otp_hash, provider, external_ref, expires_at)
+  VALUES (v_mobile, v_purpose, NULL, 'messagecentral', trim(COALESCE(p_verification_id, '')), NOW() + INTERVAL '5 minutes')
+  RETURNING id INTO v_id;
+
+  RETURN jsonb_build_object('ok', TRUE, 'sessionId', v_id);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.rpc_otp_mc_lookup(
+  p_mobile TEXT,
+  p_server_secret TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_mobile TEXT;
+  v_sess_rec otp_sessions%ROWTYPE;
+  v_bypass BOOLEAN := FALSE;
+  v_code TEXT;
+BEGIN
+  PERFORM public._app_require_otp_server(p_server_secret);
+
+  v_mobile := regexp_replace(COALESCE(p_mobile, ''), '\D', '', 'g');
+  SELECT otp_bypass_enabled, otp_bypass_code INTO v_bypass, v_code
+  FROM app_settings WHERE id = 1;
+
+  IF COALESCE(v_bypass, FALSE) THEN
+    RETURN jsonb_build_object(
+      'found', TRUE,
+      'bypass', TRUE,
+      'bypassCode', v_code
+    );
+  END IF;
+
+  SELECT * INTO v_sess_rec
+  FROM otp_sessions
+  WHERE mobile = v_mobile AND verified_at IS NULL AND expires_at > NOW()
+  ORDER BY created_at DESC LIMIT 1;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('found', FALSE, 'bypass', FALSE);
+  END IF;
+
+  RETURN jsonb_build_object(
+    'found', TRUE,
+    'bypass', FALSE,
+    'sessionId', v_sess_rec.id,
+    'provider', v_sess_rec.provider,
+    'verificationId', v_sess_rec.external_ref,
+    'attempts', v_sess_rec.attempts
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.rpc_otp_mc_fail(
+  p_session_id UUID,
+  p_server_secret TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  PERFORM public._app_require_otp_server(p_server_secret);
+  UPDATE otp_sessions SET attempts = attempts + 1 WHERE id = p_session_id;
+  RETURN jsonb_build_object('ok', TRUE);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.rpc_otp_mc_complete(
+  p_mobile TEXT,
+  p_session_id UUID DEFAULT NULL,
+  p_name TEXT DEFAULT NULL,
+  p_ward_id INTEGER DEFAULT NULL,
+  p_pin TEXT DEFAULT NULL,
+  p_purpose TEXT DEFAULT 'citizen_register',
+  p_server_secret TEXT DEFAULT ''
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_mobile TEXT;
+  v_purpose TEXT;
+  v_pin TEXT;
+  v_citizen citizens%ROWTYPE;
+  v_recovered BOOLEAN := FALSE;
+  v_token TEXT;
+BEGIN
+  PERFORM public._app_require_otp_server(p_server_secret);
+
+  v_mobile := regexp_replace(COALESCE(p_mobile, ''), '\D', '', 'g');
+  IF v_mobile !~ '^[6-9]\d{9}$' THEN
+    RAISE EXCEPTION 'Valid 10-digit Indian mobile number required' USING ERRCODE = '22023';
+  END IF;
+
+  v_purpose := COALESCE(NULLIF(trim(COALESCE(p_purpose, '')), ''), 'citizen_register');
+  IF v_purpose NOT IN ('citizen_register', 'citizen_recover') THEN
+    RAISE EXCEPTION 'Invalid OTP verification purpose.' USING ERRCODE = '22023';
+  END IF;
+
+  v_pin := trim(COALESCE(p_pin, ''));
+  IF v_purpose = 'citizen_register' AND v_pin !~ '^\d{4}$' THEN
+    RAISE EXCEPTION 'Please set a valid 4-digit PIN.' USING ERRCODE = '22023';
+  END IF;
+  IF v_pin <> '' AND v_pin !~ '^\d{4}$' THEN
+    RAISE EXCEPTION 'Please set a valid 4-digit PIN.' USING ERRCODE = '22023';
+  END IF;
+
+  IF p_session_id IS NOT NULL THEN
+    UPDATE otp_sessions SET verified_at = NOW() WHERE id = p_session_id;
   END IF;
 
   SELECT * INTO v_citizen FROM citizens WHERE mobile = v_mobile AND deleted_at IS NULL;
@@ -2002,7 +2312,8 @@ DECLARE
     '_app_create_session(text,uuid,text,text,text,text,text)',
     '_app_get_session(text)',
     '_app_require_citizen(text)',
-    '_app_require_employee(text,text[])'
+    '_app_require_employee(text,text[])',
+    '_app_require_otp_server(text)'
   ];
   public_fns TEXT[] := ARRAY[
     'rpc_public_bootstrap()',
@@ -2012,6 +2323,11 @@ DECLARE
     'rpc_get_media_batch(uuid[])',
     'rpc_citizen_otp_send(text,text)',
     'rpc_citizen_otp_verify(text,text,text,integer,text,text)',
+    'rpc_otp_mc_prepare(text,text,text)',
+    'rpc_otp_mc_record(text,text,text,text)',
+    'rpc_otp_mc_lookup(text,text)',
+    'rpc_otp_mc_fail(uuid,text)',
+    'rpc_otp_mc_complete(text,uuid,text,integer,text,text,text)',
     'rpc_citizen_pin_login(text,text)',
     'rpc_citizen_me(text)',
     'rpc_citizen_update_profile(text,text,integer)',
@@ -2072,3 +2388,5 @@ BEGIN
     END LOOP;
   END LOOP;
 END $$;
+
+NOTIFY pgrst, 'reload schema';

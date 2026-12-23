@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { env } from '../config/env.js';
 import { query } from '../db/pool.js';
 import { AuthPayload, requireAuth, requireCitizen, requireEmployeeRoles, signAccessToken, signRefreshToken } from '../middleware/auth.js';
-import { sendOtpSms } from '../services/smsService.js';
+import { sendOtpSms, verifyMessageCentralOtp } from '../services/smsService.js';
 
 export const authRoutes = Router();
 
@@ -74,12 +74,27 @@ authRoutes.post('/citizen/otp/send', async (req, res) => {
     return;
   }
 
+  if (env.smsProvider === 'messagecentral') {
+    const smsRes = await sendOtpSms(mobile);
+    await query(
+      `INSERT INTO otp_sessions (mobile, purpose, otp_hash, provider, external_ref, expires_at)
+       VALUES ($1, $2, NULL, 'messagecentral', $3, NOW() + INTERVAL '5 minutes')`,
+      [mobile, purpose, smsRes.verificationId || null]
+    );
+    res.json({
+      ok: true,
+      provider: smsRes.provider,
+      expiresInSeconds: 300,
+    });
+    return;
+  }
+
   const otp = String(crypto.randomInt(100000, 999999));
   const otpHash = await bcrypt.hash(otp, 8);
 
   await query(
-    `INSERT INTO otp_sessions (mobile, purpose, otp_hash, expires_at)
-     VALUES ($1, $2, $3, NOW() + INTERVAL '5 minutes')`,
+    `INSERT INTO otp_sessions (mobile, purpose, otp_hash, provider, expires_at)
+     VALUES ($1, $2, $3, 'local', NOW() + INTERVAL '5 minutes')`,
     [mobile, purpose, otpHash]
   );
 
@@ -117,8 +132,14 @@ authRoutes.post('/citizen/otp/verify', async (req, res) => {
   const isBypassed = env.bypassOtp && otp === env.bypassOtpCode;
 
   if (!isBypassed) {
-    const sessionRes = await query<{ id: string; otp_hash: string; attempts: number }>(
-      `SELECT id, otp_hash, attempts FROM otp_sessions
+    const sessionRes = await query<{
+      id: string;
+      otp_hash: string | null;
+      provider: string | null;
+      external_ref: string | null;
+      attempts: number;
+    }>(
+      `SELECT id, otp_hash, provider, external_ref, attempts FROM otp_sessions
        WHERE mobile = $1 AND verified_at IS NULL AND expires_at > NOW()
        ORDER BY created_at DESC LIMIT 1`,
       [mobile]
@@ -135,7 +156,17 @@ authRoutes.post('/citizen/otp/verify', async (req, res) => {
       return;
     }
 
-    const matched = await bcrypt.compare(otp, session.otp_hash);
+    let matched = false;
+    if (session.provider === 'messagecentral') {
+      if (!session.external_ref) {
+        res.status(400).json({ error: 'OTP session missing verification reference' });
+        return;
+      }
+      matched = await verifyMessageCentralOtp(session.external_ref, otp);
+    } else if (session.otp_hash) {
+      matched = await bcrypt.compare(otp, session.otp_hash);
+    }
+
     if (!matched) {
       await query(`UPDATE otp_sessions SET attempts = attempts + 1 WHERE id = $1`, [session.id]);
       res.status(401).json({ error: 'Incorrect OTP' });

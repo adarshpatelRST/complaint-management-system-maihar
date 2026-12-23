@@ -269,10 +269,38 @@ export function isAccountDeletedError(err: unknown): boolean {
   return msg.includes('account_deleted') || msg.includes('account was deleted');
 }
 
+async function otpLambdaRequest<T>(path: '/otp/send' | '/otp/verify', body: Record<string, unknown>): Promise<T> {
+  const base = API_CONFIG.otpApiUrl;
+  let res: Response;
+  try {
+    res = await fetch(`${base}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    throw new Error(`Unable to reach OTP service (${base}). [${rawMsg}]`);
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || data.message || `OTP request failed (${res.status})`);
+  }
+  return data as T;
+}
+
 export const apiClient = {
   // Auth - Citizen
   sendCitizenOtp(mobile: string, purpose: CitizenOtpPurpose = 'citizen_register') {
     if (isAmplifyBackendMode()) {
+      if (API_CONFIG.otpApiUrl) {
+        return otpLambdaRequest<{
+          ok: boolean;
+          provider: string;
+          expiresInSeconds: number;
+          devOtp?: string;
+        }>('/otp/send', { mobile, purpose });
+      }
       return amplifyRpc<{
         ok: boolean;
         provider: string;
@@ -296,19 +324,26 @@ export const apiClient = {
   }) {
     const purpose = payload.purpose ?? 'citizen_register';
     const data = isAmplifyBackendMode()
-      ? await amplifyRpc<{
-        accessToken: string;
-        refreshToken: string;
-        recovered?: boolean;
-        citizen: CitizenProfile & { id: string };
-      }>('rpc_citizen_otp_verify', {
-        p_mobile: payload.mobile,
-        p_otp: payload.otp,
-        p_name: payload.name ?? null,
-        p_ward_id: payload.wardId ?? null,
-        p_pin: payload.pin ?? null,
-        p_purpose: purpose,
-      })
+      ? API_CONFIG.otpApiUrl
+        ? await otpLambdaRequest<{
+            accessToken: string;
+            refreshToken: string;
+            recovered?: boolean;
+            citizen: CitizenProfile & { id: string };
+          }>('/otp/verify', { ...payload, purpose })
+        : await amplifyRpc<{
+            accessToken: string;
+            refreshToken: string;
+            recovered?: boolean;
+            citizen: CitizenProfile & { id: string };
+          }>('rpc_citizen_otp_verify', {
+            p_mobile: payload.mobile,
+            p_otp: payload.otp,
+            p_name: payload.name ?? null,
+            p_ward_id: payload.wardId ?? null,
+            p_pin: payload.pin ?? null,
+            p_purpose: purpose,
+          })
       : await apiRequest<{
         accessToken: string;
         refreshToken: string;
