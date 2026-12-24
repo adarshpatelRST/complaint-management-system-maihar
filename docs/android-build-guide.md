@@ -46,4 +46,47 @@ In GitHub → **Settings → Secrets and variables → Actions**:
   npm run android:prepare:citizen:qa
   npm run android:prepare:officer:qa
   ```
-- For Play Store release builds (`.aab`), install Android Studio / JDK 21 or add release keystore secrets (`upload-keystore.jks`) to build `bundleCitizenRelease` and `bundleOfficerRelease`.
+- For Play Store release builds (`.aab`), see Section 4 below.
+
+---
+
+## 4. Building Signed `.aab` Files for Google Play Store
+
+Google Play Store requires signed **Android App Bundles (`.aab`)**, not `.apk` files.
+
+### Step 1: Generate an Upload Keystore (One-Time)
+Run once on your machine (keep `upload-keystore.jks` and passwords backed up safely — never commit `.jks` files to Git):
+```bash
+keytool -genkey -v -keystore upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias maihar-upload
+```
+
+Encode the keystore to Base64 (for GitHub Actions):
+* **PowerShell (Windows):**
+  ```powershell
+  [Convert]::ToBase64String([IO.File]::ReadAllBytes("upload-keystore.jks")) | Set-Clipboard
+  ```
+* **macOS / Linux:**
+  ```bash
+  base64 -w 0 upload-keystore.jks
+  ```
+
+### Step 2: Add GitHub Actions Secrets & Variables
+In GitHub → **Settings → Secrets and variables → Actions**:
+* **Secrets:**
+  * `ANDROID_KEYSTORE_BASE64`: Base64 string of `upload-keystore.jks`
+  * `ANDROID_KEYSTORE_PASSWORD`: Keystore password you entered
+  * `ANDROID_KEY_ALIAS`: `maihar-upload`
+  * `ANDROID_KEY_PASSWORD`: Key password you entered
+  * `PROD_AMPLIFY_API_KEY`: Production Amplify publishable API key
+* **Variables:**
+  * `PROD_OTP_API_URL`: Production VerifyNow OTP Lambda URL (when live OTP is deployed)
+
+### Step 3: Trigger Play Store `.aab` Build in Cloud
+1. Open GitHub → **Actions → Build Android Apps (Citizen & Officer) → Run workflow**.
+2. Choose:
+   * `target_env`: `prod` (or `qa` for internal testing track)
+   * `flavor`: `both` (or `citizen` / `officer`)
+   * `artifact_type`: **`aab`**
+   * `version_code`: integer higher than your previous Play Store upload (or leave blank to use GitHub run number)
+   * `version_name`: e.g. `1.0.0`
+3. Download `maihar-citizen-prod.aab` (`in.mp.maihar.citizen`) and `maihar-officer-prod.aab` (`in.mp.maihar.officer`) from the run's Artifacts and upload each `.aab` to its respective Play Console app.

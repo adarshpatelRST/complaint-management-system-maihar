@@ -19,3 +19,12 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Preserve custom Capacitor plugins, activity callbacks, and annotations in Release AABs
+-keepattributes *Annotation*
+-keep class in.mp.maihar.citizen.** { *; }
+-keepclassmembers class in.mp.maihar.citizen.** {
+    @com.getcapacitor.PluginMethod <methods>;
+    @com.getcapacitor.annotation.ActivityCallback <methods>;
+    @com.getcapacitor.annotation.PermissionCallback <methods>;
+}
