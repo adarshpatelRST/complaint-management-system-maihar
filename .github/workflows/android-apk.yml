@@ -24,13 +24,14 @@ on:
           - citizen
           - officer
       artifact_type:
-        description: 'Build Debug APK (sideload/QA) or Signed Release AAB (Google Play Store)'
+        description: 'Build Debug APK, Signed Release AAB (Play Store), or Both'
         required: true
-        default: 'apk'
+        default: 'both'
         type: choice
         options:
-          - apk
+          - both
           - aab
+          - apk
       version_code:
         description: 'Play Store integer versionCode (leave blank to use GitHub run number)'
         required: false
@@ -44,7 +45,7 @@ on:
 
 jobs:
   build-android:
-    name: Build ${{ matrix.flavor }} APK
+    name: Build ${{ matrix.flavor }} App
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -89,9 +90,37 @@ jobs:
       - name: Resolve environment variables
         if: steps.check.outputs.should_run == 'true'
         id: envcfg
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           TARGET="${{ github.event.inputs.target_env || 'qa' }}"
-          ART_TYPE="${{ github.event.inputs.artifact_type || 'apk' }}"
+          EVENT_NAME="${{ github.event_name }}"
+          REQ_TYPE="${{ github.event.inputs.artifact_type || '' }}"
+          HAS_SIGNING="false"
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            HAS_SIGNING="true"
+          fi
+
+          BUILD_APK="false"
+          BUILD_AAB="false"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "$REQ_TYPE" = "apk" ] || [ "$REQ_TYPE" = "both" ] || [ -z "$REQ_TYPE" ]; then
+              BUILD_APK="true"
+            fi
+            if [ "$REQ_TYPE" = "aab" ] || [ "$REQ_TYPE" = "both" ]; then
+              BUILD_AAB="true"
+            fi
+          else
+            # On push to qa: always build APK, and also build signed AAB automatically when Play Store secrets exist
+            BUILD_APK="true"
+            if [ "$HAS_SIGNING" = "true" ]; then
+              BUILD_AAB="true"
+            fi
+          fi
+
           VER_CODE="${{ github.event.inputs.version_code }}"
           if [ -z "$VER_CODE" ]; then
             VER_CODE="${{ github.run_number }}"
@@ -101,7 +130,8 @@ jobs:
             VER_NAME="1.0.${VER_CODE}"
           fi
           echo "target_env=$TARGET" >> "$GITHUB_OUTPUT"
-          echo "artifact_type=$ART_TYPE" >> "$GITHUB_OUTPUT"
+          echo "build_apk=$BUILD_APK" >> "$GITHUB_OUTPUT"
+          echo "build_aab=$BUILD_AAB" >> "$GITHUB_OUTPUT"
           echo "version_code=$VER_CODE" >> "$GITHUB_OUTPUT"
           echo "version_name=$VER_NAME" >> "$GITHUB_OUTPUT"
           if [ "$TARGET" = "prod" ]; then
@@ -135,7 +165,7 @@ jobs:
           fi
 
       - name: Decode Play Store upload keystore (AAB release builds only)
-        if: steps.check.outputs.should_run == 'true' && steps.envcfg.outputs.artifact_type == 'aab'
+        if: steps.check.outputs.should_run == 'true' && steps.envcfg.outputs.build_aab == 'true'
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -173,7 +203,7 @@ jobs:
           node scripts/build-android-web.mjs ${{ matrix.flavor }}
 
       - name: Build Android Debug APK (${{ matrix.flavor }})
-        if: steps.check.outputs.should_run == 'true' && steps.envcfg.outputs.artifact_type == 'apk'
+        if: steps.check.outputs.should_run == 'true' && steps.envcfg.outputs.build_apk == 'true'
         working-directory: android
         env:
           ANDROID_VERSION_CODE: ${{ steps.envcfg.outputs.version_code }}
@@ -189,7 +219,7 @@ jobs:
           fi
 
       - name: Build Signed Play Store Release AAB (${{ matrix.flavor }})
-        if: steps.check.outputs.should_run == 'true' && steps.envcfg.outputs.artifact_type == 'aab'
+        if: steps.check.outputs.should_run == 'true' && steps.envcfg.outputs.build_aab == 'true'
         working-directory: android
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/upload-keystore.jks
@@ -209,7 +239,7 @@ jobs:
           fi
 
       - name: Upload APK artifact
-        if: steps.check.outputs.should_run == 'true' && steps.envcfg.outputs.artifact_type == 'apk'
+        if: steps.check.outputs.should_run == 'true' && steps.envcfg.outputs.build_apk == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: maihar-${{ matrix.flavor }}-${{ steps.envcfg.outputs.target_env }}-apk
@@ -217,7 +247,7 @@ jobs:
           retention-days: 30
 
       - name: Upload Play Store AAB artifact
-        if: steps.check.outputs.should_run == 'true' && steps.envcfg.outputs.artifact_type == 'aab'
+        if: steps.check.outputs.should_run == 'true' && steps.envcfg.outputs.build_aab == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: maihar-${{ matrix.flavor }}-${{ steps.envcfg.outputs.target_env }}-aab
@@ -225,5 +255,5 @@ jobs:
           retention-days: 30
 
       - name: Clean temporary keystore
-        if: always() && steps.envcfg.outputs.artifact_type == 'aab'
+        if: always() && steps.envcfg.outputs.build_aab == 'true'
         run: rm -f "${{ runner.temp }}/upload-keystore.jks"

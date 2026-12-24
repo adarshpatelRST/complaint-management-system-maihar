@@ -82,11 +82,5 @@ In GitHub → **Settings → Secrets and variables → Actions**:
   * `PROD_OTP_API_URL`: Production VerifyNow OTP Lambda URL (when live OTP is deployed)
 
 ### Step 3: Trigger Play Store `.aab` Build in Cloud
-1. Open GitHub → **Actions → Build Android Apps (Citizen & Officer) → Run workflow**.
-2. Choose:
-   * `target_env`: `prod` (or `qa` for internal testing track)
-   * `flavor`: `both` (or `citizen` / `officer`)
-   * `artifact_type`: **`aab`**
-   * `version_code`: integer higher than your previous Play Store upload (or leave blank to use GitHub run number)
-   * `version_name`: e.g. `1.0.0`
-3. Download `maihar-citizen-prod.aab` (`in.mp.maihar.citizen`) and `maihar-officer-prod.aab` (`in.mp.maihar.officer`) from the run's Artifacts and upload each `.aab` to its respective Play Console app.
+* **Automatic on `qa` push:** Whenever the four `ANDROID_KEYSTORE_*` secrets are set, every push to `qa` automatically builds and uploads both `.apk` and signed `.aab` artifacts (`maihar-citizen-qa-aab`, `maihar-officer-qa-aab`).
+* **Manual Run (`workflow_dispatch`, once merged to `main`):** GitHub only shows the **Run workflow** button once the workflow file exists on the default branch (`main`). Once merged to `main`, open **Actions → Build Android Apps (Citizen & Officer) → Run workflow**, choose `target_env: prod`, `artifact_type: aab` (or `both`), and download `maihar-citizen-prod.aab` (`in.mp.maihar.citizen`) and `maihar-officer-prod.aab` (`in.mp.maihar.officer`).
