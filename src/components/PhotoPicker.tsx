@@ -13,7 +13,7 @@ import {
 import { ICON_CIRCLE_THEMES, UI } from '../theme/tokens';
 import { useApp } from '../store/AppContext';
 import { resizeImageFile } from '../utils/format';
-import { captureLiveCameraPhoto, isNativeApp } from '../utils/nativeBridge';
+import { captureLiveCameraPhoto, isNativeApp, pickPhotoFromDevice } from '../utils/nativeBridge';
 
 interface PhotoPickerProps {
   value?: string;
@@ -34,6 +34,7 @@ export const PhotoPicker: React.FC<PhotoPickerProps> = ({
 }) => {
   const { t, language } = useApp();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -56,7 +57,7 @@ export const PhotoPicker: React.FC<PhotoPickerProps> = ({
   const startCamera = async (targetFacing: 'environment' | 'user' = facingMode) => {
     setCameraError(null);
 
-    if (isNativeApp() && cameraOnly) {
+    if (isNativeApp()) {
       setLoadingFile(true);
       try {
         const dataUrl = await captureLiveCameraPhoto();
@@ -159,6 +160,7 @@ export const PhotoPicker: React.FC<PhotoPickerProps> = ({
   const handleFallbackFileInput = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setCameraError(null);
     setLoadingFile(true);
     try {
       const dataUrl = await resizeImageFile(file);
@@ -168,7 +170,29 @@ export const PhotoPicker: React.FC<PhotoPickerProps> = ({
     } finally {
       setLoadingFile(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+      if (cameraInputRef.current) cameraInputRef.current.value = '';
     }
+  };
+
+  const openGallery = async () => {
+    if (cameraOnly) return;
+    setCameraError(null);
+    if (isNativeApp()) {
+      setLoadingFile(true);
+      try {
+        const dataUrl = await pickPhotoFromDevice('photos');
+        onChange(dataUrl);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (!msg.toLowerCase().includes('cancel')) {
+          fileInputRef.current?.click();
+        }
+      } finally {
+        setLoadingFile(false);
+      }
+      return;
+    }
+    fileInputRef.current?.click();
   };
 
   // If live camera is actively open
@@ -258,7 +282,7 @@ export const PhotoPicker: React.FC<PhotoPickerProps> = ({
             <div className="mt-2 flex gap-2">
               <button
                 type="button"
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => cameraInputRef.current?.click()}
                 className="px-3 py-1.5 rounded-[8px] bg-[var(--mnp-primary)] text-white text-xs font-bold flex items-center gap-1.5"
               >
                 <Camera className="w-3.5 h-3.5" />
@@ -280,15 +304,25 @@ export const PhotoPicker: React.FC<PhotoPickerProps> = ({
 
   return (
     <div className="space-y-3">
-      {/* Fallback Camera Input (capture="environment" strictly enforced when cameraOnly is true) */}
+      {/* Device Camera Input (enforces rear camera capture) */}
       <input
-        ref={fileInputRef}
+        ref={cameraInputRef}
         type="file"
         accept="image/*"
-        capture={cameraOnly ? 'environment' : undefined}
+        capture="environment"
         onChange={handleFallbackFileInput}
         className="hidden"
       />
+      {/* Gallery / File Picker Input (only used when cameraOnly is false) */}
+      {!cameraOnly && (
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          onChange={handleFallbackFileInput}
+          className="hidden"
+        />
+      )}
 
       {cameraOnly && (
         <div className="rounded-[10px] bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/60 p-2.5 flex items-start gap-2 text-xs text-blue-900 dark:text-blue-200">
@@ -324,27 +358,35 @@ export const PhotoPicker: React.FC<PhotoPickerProps> = ({
               </span>
             )}
           </div>
-          <div className="p-2 flex items-center justify-between gap-2 bg-[var(--mnp-surface)] border-t border-[var(--mnp-border)]">
-            <button
-              type="button"
-              onClick={() => {
-                if (cameraOnly) {
-                  startCamera('environment');
-                } else {
-                  fileInputRef.current?.click();
-                }
-              }}
-              className="min-h-[44px] px-3 rounded-[8px] text-xs font-bold text-[var(--mnp-primary)] hover:bg-[var(--mnp-primary-soft)] flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--mnp-primary)]"
-            >
-              <Camera className="w-4 h-4" />
-              <span>
-                {cameraOnly
-                  ? language === 'hi'
-                    ? 'पुनः लाइव फोटो खींचें'
-                    : 'Retake Live Photo'
-                  : t.uploadPhotoBtn}
-              </span>
-            </button>
+          <div className="p-2 flex flex-wrap items-center justify-between gap-2 bg-[var(--mnp-surface)] border-t border-[var(--mnp-border)]">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void startCamera('environment')}
+                className="min-h-[44px] px-3 rounded-[8px] text-xs font-bold text-[var(--mnp-primary)] hover:bg-[var(--mnp-primary-soft)] flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--mnp-primary)]"
+              >
+                <Camera className="w-4 h-4" />
+                <span>
+                  {cameraOnly
+                    ? language === 'hi'
+                      ? 'पुनः लाइव फोटो खींचें'
+                      : 'Retake Live Photo'
+                    : language === 'hi'
+                      ? 'कैमरा'
+                      : 'Camera'}
+                </span>
+              </button>
+              {!cameraOnly && (
+                <button
+                  type="button"
+                  onClick={() => void openGallery()}
+                  className="min-h-[44px] px-3 rounded-[8px] text-xs font-bold text-[var(--mnp-text-secondary)] hover:bg-[var(--mnp-surface-muted)] flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--mnp-primary)]"
+                >
+                  <ImageIcon className="w-4 h-4" />
+                  <span>{language === 'hi' ? 'गैलरी' : 'Gallery'}</span>
+                </button>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => {
@@ -386,13 +428,10 @@ export const PhotoPicker: React.FC<PhotoPickerProps> = ({
               </div>
             </button>
           ) : (
-            <button
-              type="button"
-              disabled={loadingFile}
-              onClick={() => fileInputRef.current?.click()}
-              className={`w-full min-h-[124px] rounded-[12px] border-2 border-dashed flex flex-col items-center justify-center gap-2.5 p-4 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--mnp-primary)] ${error
+            <div
+              className={`w-full min-h-[124px] rounded-[12px] border-2 border-dashed flex flex-col items-center justify-center gap-3 p-4 text-center transition-colors ${error
                   ? 'border-[var(--mnp-error)] bg-[var(--mnp-error-bg)]'
-                  : 'border-[var(--mnp-border-strong)] bg-[var(--mnp-surface)] hover:border-[var(--mnp-primary)]'
+                  : 'border-[var(--mnp-border-strong)] bg-[var(--mnp-surface)]'
                 }`}
             >
               <span
@@ -409,7 +448,27 @@ export const PhotoPicker: React.FC<PhotoPickerProps> = ({
                       : 'Upload Screenshot'
                     : t.uploadPhotoBtn}
               </span>
-            </button>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  disabled={loadingFile}
+                  onClick={() => void startCamera('environment')}
+                  className="min-h-[40px] px-3.5 rounded-[10px] bg-[var(--mnp-primary)] hover:bg-[var(--mnp-primary-hover)] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--mnp-primary)]"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>{language === 'hi' ? 'कैमरा खोलें' : 'Open Camera'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={loadingFile}
+                  onClick={() => void openGallery()}
+                  className="min-h-[40px] px-3.5 rounded-[10px] border border-[var(--mnp-border-strong)] bg-[var(--mnp-surface)] hover:bg-[var(--mnp-surface-muted)] text-[var(--mnp-text)] text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--mnp-primary)]"
+                >
+                  <ImageIcon className="w-3.5 h-3.5 text-[var(--mnp-primary)]" />
+                  <span>{language === 'hi' ? 'गैलरी चुनें' : 'Choose Gallery'}</span>
+                </button>
+              </div>
+            </div>
           )}
 
           {/* Fallback button if WebRTC is not supported or browser prompts */}
@@ -417,7 +476,7 @@ export const PhotoPicker: React.FC<PhotoPickerProps> = ({
             <div className="flex justify-center pt-0.5">
               <button
                 type="button"
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => cameraInputRef.current?.click()}
                 className="text-[11px] font-medium text-[var(--mnp-text-muted)] hover:text-[var(--mnp-primary)] underline flex items-center gap-1"
               >
                 <Camera className="w-3 h-3" />

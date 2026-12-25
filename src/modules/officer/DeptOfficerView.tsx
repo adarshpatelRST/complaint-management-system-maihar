@@ -9,7 +9,11 @@ import { formatDurationMs } from '../../utils/format';
 import { OfficerComplaintDetail } from './OfficerComplaintDetail';
 import { useOfficerBackHandler } from './officerBackNavigation';
 
-export const DeptOfficerView: React.FC = () => {
+interface DeptOfficerViewProps {
+  focusedComplaint?: { id: string; seq: number } | null;
+}
+
+export const DeptOfficerView: React.FC<DeptOfficerViewProps> = ({ focusedComplaint }) => {
   const { complaints, employees, loggedInEmployee, language, t, assignComplaint } = useApp();
   const [statusFilter, setStatusFilter] = useState<ComplaintStatus | 'all'>('all');
   const [wardFilter, setWardFilter] = useState<number | 'all'>('all');
@@ -74,6 +78,12 @@ export const DeptOfficerView: React.FC = () => {
     setWardFilter('all');
     setOverdueOnly(false);
   }, [loggedInEmployee?.id]);
+
+  useEffect(() => {
+    if (focusedComplaint?.id) {
+      setViewingId(focusedComplaint.id);
+    }
+  }, [focusedComplaint?.seq, focusedComplaint?.id]);
 
   const filtered = useMemo(() => {
     const now = Date.now();

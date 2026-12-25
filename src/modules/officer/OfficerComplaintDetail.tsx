@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { CATEGORIES, getEscalationLevel, getSlaInfo, WARDS } from '../../constants';
 import { EscalationBadge, StatusBadge } from '../../components/StatusBadge';
+import { ActivityHistoryTimeline } from '../../components/ActivityHistoryTimeline';
 import { UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
 import { formatDateTime, formatDurationMs, getMapsPinUrl } from '../../utils/format';
@@ -413,27 +414,8 @@ export const OfficerComplaintDetail: React.FC<OfficerComplaintDetailProps> = ({
         </div>
       )}
 
-      {/* Status Timeline */}
-      <div className={`${UI.card} p-4 space-y-3`}>
-        <h3 className={UI.sectionTitle}>{t.timelineTitle}</h3>
-        <ol className="space-y-3.5 relative border-l-2 border-[var(--mnp-border)] ml-2 pl-4">
-          {complaint.history.map((item, idx) => (
-            <li key={idx} className="relative space-y-1">
-              <span className="absolute -left-[22px] top-1 w-3 h-3 rounded-full bg-[var(--mnp-primary)] ring-2 ring-[var(--mnp-surface)]" />
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-[var(--mnp-text)]">
-                  {t.statusLabels[item.status]}
-                </span>
-                <span className="text-[11px] text-[var(--mnp-text-muted)] tabular-nums">
-                  {formatDateTime(item.time, language)}
-                </span>
-              </div>
-              <p className="text-xs text-[var(--mnp-text-secondary)] leading-snug">{item.note}</p>
-              <p className="text-[11px] text-[var(--mnp-text-muted)]">{item.by}</p>
-            </li>
-          ))}
-        </ol>
-      </div>
+      {/* Activity History Timeline */}
+      <ActivityHistoryTimeline history={complaint.history} language={language} />
     </div>
   );
 };

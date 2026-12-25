@@ -13,13 +13,19 @@ import {
 import { CATEGORIES, getSlaInfo, WARDS } from '../../constants';
 import { PhotoPicker } from '../../components/PhotoPicker';
 import { StatusBadge } from '../../components/StatusBadge';
+import { ActivityHistoryTimeline } from '../../components/ActivityHistoryTimeline';
 import { ICON_CIRCLE_THEMES, UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
 import { formatDateTime, formatDurationMs, getMapsPinUrl } from '../../utils/format';
+import { getLatestActivityItem } from '../../utils/activityHistory';
 import { openExternalUrl } from '../../utils/nativeBridge';
 import { useOfficerBackHandler } from './officerBackNavigation';
 
-export const FieldStaffView: React.FC = () => {
+interface FieldStaffViewProps {
+  focusedComplaint?: { id: string; seq: number } | null;
+}
+
+export const FieldStaffView: React.FC<FieldStaffViewProps> = ({ focusedComplaint }) => {
   const {
     complaints,
     loggedInEmployee,
@@ -63,6 +69,12 @@ export const FieldStaffView: React.FC = () => {
     setPhotoError('');
     setRemarkError('');
   }, [loggedInEmployee?.id]);
+
+  useEffect(() => {
+    if (focusedComplaint?.id) {
+      setSelectedId(focusedComplaint.id);
+    }
+  }, [focusedComplaint?.seq, focusedComplaint?.id]);
 
   const effectiveStaffId =
     loggedInEmployee && loggedInEmployee.role === 'field_staff' ? loggedInEmployee.id : '';
@@ -300,6 +312,9 @@ export const FieldStaffView: React.FC = () => {
             </button>
           </form>
         )}
+
+        {/* Activity History Timeline */}
+        <ActivityHistoryTimeline history={selectedComplaint.history} language={language} />
       </div>
     );
   }
@@ -393,7 +408,10 @@ export const FieldStaffView: React.FC = () => {
                   {complaint.status === 'Resolved' ? (
                     <span className="text-[var(--mnp-success)] font-bold">
                       {formatDateTime(
-                        complaint.history[complaint.history.length - 1].time,
+                        (
+                          getLatestActivityItem(complaint.history, 'Resolved') ||
+                          getLatestActivityItem(complaint.history)
+                        )?.time || complaint.createdAt,
                         language
                       )}
                     </span>

@@ -41,7 +41,11 @@ interface AdminNavEntry {
 
 const INITIAL_ADMIN_NAV: AdminNavEntry = { tab: 'employees', infoSubTab: 'contacts' };
 
-export const AdminPortalView: React.FC = () => {
+interface AdminPortalViewProps {
+  focusedComplaint?: { id: string; seq: number } | null;
+}
+
+export const AdminPortalView: React.FC<AdminPortalViewProps> = ({ focusedComplaint }) => {
   const {
     language,
     t,
@@ -111,6 +115,13 @@ export const AdminPortalView: React.FC = () => {
     setViewingComplaintId(null);
     setPendingDelete(null);
   }, [loggedInEmployee?.id]);
+
+  useEffect(() => {
+    if (focusedComplaint?.id) {
+      navigateTab('requests');
+      setViewingComplaintId(focusedComplaint.id);
+    }
+  }, [focusedComplaint?.seq, focusedComplaint?.id]);
 
   // --- Employees Form State ---
   const [showAddEmp, setShowAddEmp] = useState(false);

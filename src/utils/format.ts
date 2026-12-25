@@ -124,6 +124,25 @@ export function matchesSearchQuery(
     .every((term) => searchableText.includes(term));
 }
 
+export function isNotificationForCitizen(
+  notification: { targetEmployeeId?: string; targetMobile?: string; complaintId?: string },
+  citizenMobile: string,
+  myComplaintIds: Set<string>
+): boolean {
+  if (notification.targetEmployeeId) return false;
+  if (notification.targetMobile) return notification.targetMobile === citizenMobile;
+  if (notification.complaintId) return myComplaintIds.has(notification.complaintId);
+  return true;
+}
+
+export function isNotificationForEmployee(
+  notification: { targetEmployeeId?: string },
+  employeeId?: string | null
+): boolean {
+  if (!employeeId) return false;
+  return notification.targetEmployeeId === employeeId;
+}
+
 // Resize uploaded image to max 800px wide JPEG data URL so it fits cleanly inside localStorage
 export function resizeImageFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {

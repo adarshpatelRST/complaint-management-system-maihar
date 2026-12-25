@@ -20,7 +20,16 @@ import { AdminPortalView } from './AdminPortalView';
 import { CmoDashboardView } from './CmoDashboardView';
 import { DeptOfficerView } from './DeptOfficerView';
 import { FieldStaffView } from './FieldStaffView';
-import { OfficerBackProvider } from './officerBackNavigation';
+import { NotificationsView } from '../notifications/NotificationsView';
+import { OfficerBackProvider, useOfficerBackHandler } from './officerBackNavigation';
+
+const OfficerNotificationsBackGate: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  useOfficerBackHandler(() => {
+    onClose();
+    return true;
+  }, 2);
+  return null;
+};
 
 export const OfficerApp: React.FC = () => {
   const {
@@ -39,6 +48,10 @@ export const OfficerApp: React.FC = () => {
   const [pin, setPin] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [focusedComplaint, setFocusedComplaint] = useState<{ id: string; seq: number } | null>(
+    null
+  );
 
   // useEffect(() => {
   //   if (!isNativeApp()) return;
@@ -104,12 +117,19 @@ export const OfficerApp: React.FC = () => {
     <OfficerBackProvider>
       <div className="flex-1 flex flex-col min-h-0 safe-bottom">
       <TopBar
-        title={topTitle}
+        title={showNotifications ? t.notificationsTitle : topTitle}
+        onBack={showNotifications ? () => setShowNotifications(false) : undefined}
+        onOpenNotifications={
+          isAuthenticated && !showNotifications ? () => setShowNotifications(true) : undefined
+        }
         rightAction={
           isAuthenticated ? (
             <button
               type="button"
-              onClick={logoutEmployee}
+              onClick={() => {
+                setShowNotifications(false);
+                logoutEmployee();
+              }}
               className="min-h-[38px] px-3 rounded-full bg-white/20 text-xs font-bold hover:bg-white/30 inline-flex items-center gap-1 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
             >
               <LogOut className="w-3.5 h-3.5" />
@@ -227,16 +247,29 @@ export const OfficerApp: React.FC = () => {
               </button>
             )}
           </div>
+        ) : showNotifications ? (
+          <>
+            <OfficerNotificationsBackGate onClose={() => setShowNotifications(false)} />
+            <NotificationsView
+              mode="officer"
+              onBack={() => setShowNotifications(false)}
+              onOpenComplaint={(id) => {
+                setShowNotifications(false);
+                setFocusedComplaint({ id, seq: Date.now() });
+              }}
+              onReportNew={() => setShowNotifications(false)}
+            />
+          </>
         ) : officerRole === 'field_staff' ? (
-          <FieldStaffView />
+          <FieldStaffView focusedComplaint={focusedComplaint} />
         ) : officerRole === 'dept_officer' ? (
-          <DeptOfficerView />
+          <DeptOfficerView focusedComplaint={focusedComplaint} />
         ) : officerRole === 'cmo' ? (
-          <CmoDashboardView role="cmo" />
+          <CmoDashboardView role="cmo" focusedComplaint={focusedComplaint} />
         ) : officerRole === 'mayor' ? (
-          <CmoDashboardView role="mayor" />
+          <CmoDashboardView role="mayor" focusedComplaint={focusedComplaint} />
         ) : (
-          <AdminPortalView />
+          <AdminPortalView focusedComplaint={focusedComplaint} />
         )}
       </PullToRefreshContainer>
     </div>

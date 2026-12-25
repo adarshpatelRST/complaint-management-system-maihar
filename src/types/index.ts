@@ -52,11 +52,25 @@ export type ComplaintStatus =
 
 export type EscalationLevel = 'none' | 'dept_head' | 'cmo' | 'president';
 
+export type ActivityActorRole = 'citizen' | OfficerRole;
+
 export interface ComplaintHistoryItem {
+  id?: string;
   time: string;
   status: ComplaintStatus;
   note: string;
   by: string;
+  byHi?: string;
+  byEn?: string;
+  actorRole?: ActivityActorRole;
+  actorEmployeeId?: string | null;
+  action?: string;
+  actionHi?: string;
+  remark?: string | null;
+  prevAssignee?: string | null;
+  prevAssigneeHi?: string | null;
+  newAssignee?: string | null;
+  newAssigneeHi?: string | null;
 }
 
 export interface Complaint {
@@ -232,9 +246,10 @@ export interface AppNotification {
   bodyEn: string;
   time: string;
   read: boolean;
-  channel: 'SMS' | 'Push';
+  channel: 'SMS' | 'Push' | 'Info';
   complaintId?: string;
   targetMobile?: string;
+  targetEmployeeId?: string;
 }
 
 export interface CitizenProfile {

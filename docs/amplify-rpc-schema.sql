@@ -114,6 +114,22 @@ BEGIN
   IF to_regclass('public.municipal_works') IS NOT NULL THEN
     ALTER TABLE municipal_works ADD COLUMN IF NOT EXISTS photos_json JSONB NOT NULL DEFAULT '[]'::jsonb;
   END IF;
+  IF to_regclass('public.notifications') IS NOT NULL THEN
+    CREATE INDEX IF NOT EXISTS idx_notifications_employee ON notifications (target_employee_id, created_at DESC);
+  END IF;
+  IF to_regclass('public.complaint_history') IS NOT NULL THEN
+    ALTER TABLE complaint_history ADD COLUMN IF NOT EXISTS actor_role TEXT;
+    ALTER TABLE complaint_history ADD COLUMN IF NOT EXISTS actor_name_hi TEXT;
+    ALTER TABLE complaint_history ADD COLUMN IF NOT EXISTS actor_name_en TEXT;
+    ALTER TABLE complaint_history ADD COLUMN IF NOT EXISTS action_en TEXT;
+    ALTER TABLE complaint_history ADD COLUMN IF NOT EXISTS action_hi TEXT;
+    ALTER TABLE complaint_history ADD COLUMN IF NOT EXISTS remark TEXT;
+    ALTER TABLE complaint_history ADD COLUMN IF NOT EXISTS prev_assignee_en TEXT;
+    ALTER TABLE complaint_history ADD COLUMN IF NOT EXISTS prev_assignee_hi TEXT;
+    ALTER TABLE complaint_history ADD COLUMN IF NOT EXISTS new_assignee_en TEXT;
+    ALTER TABLE complaint_history ADD COLUMN IF NOT EXISTS new_assignee_hi TEXT;
+    CREATE INDEX IF NOT EXISTS idx_complaint_history_cid_desc ON complaint_history (complaint_id, created_at DESC);
+  END IF;
 END $$;
 
 -- Lock down direct table access from PostgREST anon/authenticated roles so all
@@ -243,6 +259,199 @@ BEGIN
   END IF;
 
   RETURN v_sess;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public._app_complaint_history_json(p_complaint_id TEXT)
+RETURNS JSONB
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT COALESCE(
+    (SELECT jsonb_agg(
+       jsonb_build_object(
+         'id', h.id,
+         'time', h.created_at,
+         'status', h.status,
+         'note', h.note,
+         'by', COALESCE(NULLIF(h.actor_name, ''), NULLIF(h.actor_name_en, ''), NULLIF(h.actor_name_hi, ''), e.name_en, 'User'),
+         'byHi', COALESCE(NULLIF(h.actor_name_hi, ''), e.name_hi, NULLIF(h.actor_name, '')),
+         'byEn', COALESCE(NULLIF(h.actor_name_en, ''), e.name_en, NULLIF(h.actor_name, '')),
+         'actorRole', COALESCE(
+           NULLIF(h.actor_role, ''),
+           e.role,
+           CASE
+             WHEN h.status IN ('Registered', 'Closed', 'Reopened') THEN 'citizen'
+             WHEN h.status IN ('In progress', 'Resolved') THEN 'field_staff'
+             ELSE 'dept_officer'
+           END
+         ),
+         'actorEmployeeId', h.actor_employee_id,
+         'action', COALESCE(
+           NULLIF(h.action_en, ''),
+           CASE h.status
+             WHEN 'Registered' THEN 'Complaint Registered'
+             WHEN 'Assigned' THEN 'Assigned'
+             WHEN 'In progress' THEN 'Work Started'
+             WHEN 'Resolved' THEN 'Marked Resolved'
+             WHEN 'Closed' THEN 'Rated & Closed'
+             WHEN 'Reopened' THEN 'Complaint Reopened'
+             ELSE h.status
+           END
+         ),
+         'actionHi', COALESCE(
+           NULLIF(h.action_hi, ''),
+           CASE h.status
+             WHEN 'Registered' THEN 'शिकायत दर्ज'
+             WHEN 'Assigned' THEN 'सौंपी गई (Assigned)'
+             WHEN 'In progress' THEN 'कार्य प्रारंभ'
+             WHEN 'Resolved' THEN 'निराकरण पूर्ण'
+             WHEN 'Closed' THEN 'रेटिंग व बंद'
+             WHEN 'Reopened' THEN 'शिकायत पुनः खोली गई'
+             ELSE h.status
+           END
+         ),
+         'remark', NULLIF(h.remark, ''),
+         'prevAssignee', NULLIF(h.prev_assignee_en, ''),
+         'prevAssigneeHi', NULLIF(h.prev_assignee_hi, ''),
+         'newAssignee', NULLIF(h.new_assignee_en, ''),
+         'newAssigneeHi', NULLIF(h.new_assignee_hi, '')
+       )
+       ORDER BY h.created_at ASC, h.id ASC
+     )
+     FROM complaint_history h
+     LEFT JOIN employees e ON e.id = h.actor_employee_id
+     WHERE h.complaint_id = p_complaint_id),
+    '[]'::jsonb
+  );
+$$;
+
+DROP FUNCTION IF EXISTS public._app_log_complaint_activity(text,text,text,text,uuid,text,text,text,text);
+CREATE OR REPLACE FUNCTION public._app_log_complaint_activity(
+  p_complaint_id TEXT,
+  p_status TEXT,
+  p_note TEXT,
+  p_actor_name TEXT,
+  p_actor_employee_id UUID DEFAULT NULL,
+  p_actor_role TEXT DEFAULT NULL,
+  p_action_en TEXT DEFAULT NULL,
+  p_action_hi TEXT DEFAULT NULL,
+  p_remark TEXT DEFAULT NULL,
+  p_prev_assignee_en TEXT DEFAULT NULL,
+  p_prev_assignee_hi TEXT DEFAULT NULL,
+  p_new_assignee_en TEXT DEFAULT NULL,
+  p_new_assignee_hi TEXT DEFAULT NULL
+) RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_emp employees%ROWTYPE;
+  v_name TEXT := NULLIF(trim(COALESCE(p_actor_name, '')), '');
+  v_name_hi TEXT;
+  v_name_en TEXT;
+  v_role TEXT := NULLIF(trim(COALESCE(p_actor_role, '')), '');
+  v_remark TEXT := NULLIF(trim(COALESCE(p_remark, '')), '');
+BEGIN
+  IF p_actor_employee_id IS NOT NULL THEN
+    SELECT * INTO v_emp FROM employees WHERE id = p_actor_employee_id;
+    IF FOUND THEN
+      v_name_hi := COALESCE(NULLIF(v_emp.name_hi, ''), v_emp.name_en, v_emp.emp_code);
+      v_name_en := COALESCE(NULLIF(v_emp.name_en, ''), v_emp.name_hi, v_emp.emp_code);
+      v_name := COALESCE(v_name_en, v_name_hi, v_name);
+      v_role := COALESCE(v_role, v_emp.role);
+    END IF;
+  END IF;
+
+  v_name := COALESCE(v_name, 'User');
+  v_name_hi := COALESCE(v_name_hi, v_name);
+  v_name_en := COALESCE(v_name_en, v_name);
+  v_role := COALESCE(v_role, CASE WHEN p_actor_employee_id IS NULL THEN 'citizen' ELSE 'dept_officer' END);
+
+  INSERT INTO complaint_history (
+    complaint_id, status, note, actor_name, actor_employee_id,
+    actor_role, actor_name_hi, actor_name_en, action_en, action_hi, remark,
+    prev_assignee_en, prev_assignee_hi, new_assignee_en, new_assignee_hi, created_at
+  ) VALUES (
+    p_complaint_id, p_status, p_note, v_name, p_actor_employee_id,
+    v_role, v_name_hi, v_name_en, p_action_en, p_action_hi, v_remark,
+    NULLIF(trim(COALESCE(p_prev_assignee_en, '')), ''),
+    NULLIF(trim(COALESCE(p_prev_assignee_hi, '')), ''),
+    NULLIF(trim(COALESCE(p_new_assignee_en, '')), ''),
+    NULLIF(trim(COALESCE(p_new_assignee_hi, '')), ''),
+    clock_timestamp()
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public._app_notify_request_stakeholders(
+  p_complaint_id TEXT,
+  p_citizen_mobile TEXT,
+  p_category_id TEXT,
+  p_assigned_to UUID,
+  p_extra_employee_id UUID,
+  p_actor_type TEXT,
+  p_actor_mobile TEXT,
+  p_actor_employee_id UUID,
+  p_title_hi TEXT,
+  p_title_en TEXT,
+  p_body_hi TEXT,
+  p_body_en TEXT,
+  p_channel TEXT DEFAULT 'Push'
+) RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_safe_channel TEXT := CASE WHEN p_channel IN ('SMS', 'Push', 'Info') THEN p_channel ELSE 'Push' END;
+  v_emp_id UUID;
+BEGIN
+  -- 1. Citizen connected to this request (unless Citizen performed the action)
+  IF p_citizen_mobile IS NOT NULL
+     AND length(trim(p_citizen_mobile)) > 0
+     AND NOT (p_actor_type = 'citizen' AND COALESCE(p_actor_mobile, '') = p_citizen_mobile)
+  THEN
+    INSERT INTO notifications (
+      target_mobile, target_employee_id, complaint_id,
+      title_hi, title_en, body_hi, body_en, channel
+    ) VALUES (
+      p_citizen_mobile, NULL, p_complaint_id,
+      p_title_hi, p_title_en, p_body_hi, p_body_en, v_safe_channel
+    );
+  END IF;
+
+  -- 2. Connected active employees (CMO, Mayor, Admin, matching Dept Supervisor, assigned Staff)
+  --    strictly excluding the actor performing the action.
+  FOR v_emp_id IN
+    SELECT DISTINCT e.id
+    FROM employees e
+    WHERE e.active IS TRUE
+      AND NOT (p_actor_type = 'employee' AND p_actor_employee_id IS NOT NULL AND e.id = p_actor_employee_id)
+      AND (
+        e.role IN ('cmo', 'mayor', 'admin')
+        OR (
+          e.role = 'dept_officer'
+          AND (
+            e.department_id = 'all'
+            OR e.department_id = p_category_id
+            OR (e.department_id = 'water' AND p_category_id = 'handpump')
+          )
+        )
+        OR (p_assigned_to IS NOT NULL AND e.id = p_assigned_to)
+        OR (p_extra_employee_id IS NOT NULL AND e.id = p_extra_employee_id)
+      )
+  LOOP
+    INSERT INTO notifications (
+      target_mobile, target_employee_id, complaint_id,
+      title_hi, title_en, body_hi, body_en, channel
+    ) VALUES (
+      NULL, v_emp_id, p_complaint_id,
+      p_title_hi, p_title_en, p_body_hi, p_body_en, v_safe_channel
+    );
+  END LOOP;
 END;
 $$;
 
@@ -1232,10 +1441,7 @@ BEGIN
     'assignedTo', c.assigned_to,
     'rating', c.rating,
     'ratingComment', c.feedback_comment,
-    'history', COALESCE((
-      SELECT jsonb_agg(jsonb_build_object('time', h.created_at, 'status', h.status, 'note', h.note, 'by', h.actor_name) ORDER BY h.created_at ASC)
-      FROM complaint_history h WHERE h.complaint_id = c.id
-    ), '[]'::jsonb)
+    'history', public._app_complaint_history_json(c.id)
   ) ORDER BY c.created_at DESC), '[]'::jsonb) INTO v_rows
   FROM complaints c
   WHERE c.citizen_mobile = v_sess.mobile;
@@ -1287,8 +1493,33 @@ BEGIN
   INSERT INTO complaints (id, citizen_id, citizen_mobile, citizen_name, ward_id, category_id, landmark, lat, lng, description, before_photo_url, status, assigned_to)
   VALUES (v_id, v_sess.user_id, v_sess.mobile, v_sess.name, p_ward, p_category, trim(p_landmark), COALESCE(p_lat, 24.2636), COALESCE(p_lng, 80.7586), NULLIF(trim(COALESCE(p_description, '')), ''), NULLIF(trim(COALESCE(p_before_photo, '')), ''), v_status, v_admin_id);
 
-  INSERT INTO complaint_history (complaint_id, status, note, actor_name)
-  VALUES (v_id, v_status, v_note, v_sess.name);
+  PERFORM public._app_log_complaint_activity(
+    v_id,
+    v_status,
+    v_note,
+    v_sess.name,
+    NULL,
+    'citizen',
+    CASE WHEN v_admin_id IS NOT NULL THEN 'Complaint Registered & Assigned' ELSE 'Complaint Registered' END,
+    CASE WHEN v_admin_id IS NOT NULL THEN 'शिकायत दर्ज एवं असाइन' ELSE 'शिकायत दर्ज' END,
+    NULLIF(trim(COALESCE(p_description, '')), '')
+  );
+
+  PERFORM public._app_notify_request_stakeholders(
+    v_id,
+    v_sess.mobile,
+    p_category,
+    v_admin_id,
+    NULL,
+    'citizen',
+    v_sess.mobile,
+    NULL,
+    'नई शिकायत ' || v_id || ' दर्ज',
+    'New Request ' || v_id || ' Registered',
+    v_sess.name || ' (वार्ड ' || p_ward || ') ने ' || p_category || ' शिकायत दर्ज की: ' || trim(p_landmark),
+    v_sess.name || ' (Ward ' || p_ward || ') reported a ' || p_category || ' complaint at ' || trim(p_landmark) || '.',
+    'Push'
+  );
 
   RETURN jsonb_build_object(
     'complaint', jsonb_build_object(
@@ -1305,9 +1536,7 @@ BEGIN
       'createdAt', v_now,
       'status', v_status,
       'assignedTo', v_admin_id,
-      'history', jsonb_build_array(jsonb_build_object(
-        'time', v_now, 'status', v_status, 'note', v_note, 'by', v_sess.name
-      ))
+      'history', public._app_complaint_history_json(v_id)
     )
   );
 END;
@@ -1326,9 +1555,11 @@ SET search_path = public
 AS $$
 DECLARE
   v_sess app_sessions%ROWTYPE;
+  v_comp complaints%ROWTYPE;
 BEGIN
   v_sess := public._app_require_citizen(p_token);
-  IF NOT EXISTS (SELECT 1 FROM complaints WHERE id = p_complaint_id AND citizen_mobile = v_sess.mobile) THEN
+  SELECT * INTO v_comp FROM complaints WHERE id = p_complaint_id AND citizen_mobile = v_sess.mobile;
+  IF NOT FOUND THEN
     RAISE EXCEPTION 'Complaint not found' USING ERRCODE = 'P0002';
   END IF;
 
@@ -1336,8 +1567,33 @@ BEGIN
   SET status = 'Closed', rating = p_rating, feedback_comment = NULLIF(trim(COALESCE(p_comment, '')), ''), closed_at = NOW(), updated_at = NOW()
   WHERE id = p_complaint_id;
 
-  INSERT INTO complaint_history (complaint_id, status, note, actor_name)
-  VALUES (p_complaint_id, 'Closed', 'Citizen rated ' || p_rating || '/5 stars' || COALESCE(': ' || NULLIF(trim(COALESCE(p_comment, '')), ''), ''), v_sess.name);
+  PERFORM public._app_log_complaint_activity(
+    p_complaint_id,
+    'Closed',
+    'Citizen rated ' || p_rating || '/5 stars and closed the complaint.',
+    v_sess.name,
+    NULL,
+    'citizen',
+    'Rated (' || p_rating || '/5★) & Closed',
+    'रेटिंग (' || p_rating || '/5★) व शिकायत बंद',
+    NULLIF(trim(COALESCE(p_comment, '')), '')
+  );
+
+  PERFORM public._app_notify_request_stakeholders(
+    p_complaint_id,
+    v_comp.citizen_mobile,
+    v_comp.category_id,
+    v_comp.assigned_to,
+    NULL,
+    'citizen',
+    v_sess.mobile,
+    NULL,
+    'शिकायत ' || p_complaint_id || ' बंद (' || p_rating || '★)',
+    'Request ' || p_complaint_id || ' Rated & Closed (' || p_rating || '★)',
+    'नागरिक ने ' || p_rating || '★ रेटिंग देकर शिकायत बंद की' || COALESCE(': ' || NULLIF(trim(COALESCE(p_comment, '')), ''), '।'),
+    'Citizen closed the complaint with ' || p_rating || '★ rating' || COALESCE(': ' || NULLIF(trim(COALESCE(p_comment, '')), ''), '.'),
+    'Push'
+  );
 
   RETURN jsonb_build_object('ok', TRUE);
 END;
@@ -1355,9 +1611,11 @@ SET search_path = public
 AS $$
 DECLARE
   v_sess app_sessions%ROWTYPE;
+  v_comp complaints%ROWTYPE;
 BEGIN
   v_sess := public._app_require_citizen(p_token);
-  IF NOT EXISTS (SELECT 1 FROM complaints WHERE id = p_complaint_id AND citizen_mobile = v_sess.mobile) THEN
+  SELECT * INTO v_comp FROM complaints WHERE id = p_complaint_id AND citizen_mobile = v_sess.mobile;
+  IF NOT FOUND THEN
     RAISE EXCEPTION 'Complaint not found' USING ERRCODE = 'P0002';
   END IF;
 
@@ -1365,8 +1623,33 @@ BEGIN
   SET status = 'Reopened', reopen_count = reopen_count + 1, updated_at = NOW()
   WHERE id = p_complaint_id;
 
-  INSERT INTO complaint_history (complaint_id, status, note, actor_name)
-  VALUES (p_complaint_id, 'Reopened', trim(p_reason), v_sess.name);
+  PERFORM public._app_log_complaint_activity(
+    p_complaint_id,
+    'Reopened',
+    'Complaint reopened by citizen.',
+    v_sess.name,
+    NULL,
+    'citizen',
+    'Complaint Reopened',
+    'शिकायत पुनः खोली गई',
+    trim(p_reason)
+  );
+
+  PERFORM public._app_notify_request_stakeholders(
+    p_complaint_id,
+    v_comp.citizen_mobile,
+    v_comp.category_id,
+    v_comp.assigned_to,
+    NULL,
+    'citizen',
+    v_sess.mobile,
+    NULL,
+    'शिकायत ' || p_complaint_id || ' पुनः खोली गई',
+    'Request ' || p_complaint_id || ' Reopened',
+    'नागरिक ने शिकायत पुनः खोली: ' || trim(p_reason),
+    'Citizen reopened the request: ' || trim(p_reason),
+    'SMS'
+  );
 
   RETURN jsonb_build_object('ok', TRUE);
 END;
@@ -1440,6 +1723,22 @@ BEGIN
 
   INSERT INTO water_tanker_bookings (id, citizen_id, citizen_mobile, citizen_name, ward_id, address, lat, lng, capacity_liters, purpose, preferred_date, preferred_slot, status, notes)
   VALUES (v_id, v_sess.user_id, v_sess.mobile, v_sess.name, p_ward, p_address, p_lat, p_lng, p_capacity_liters, p_purpose, p_preferred_date, p_preferred_slot, 'Approved', NULLIF(trim(COALESCE(p_notes, '')), ''));
+
+  PERFORM public._app_notify_request_stakeholders(
+    NULL,
+    v_sess.mobile,
+    'water',
+    NULL,
+    NULL,
+    'citizen',
+    v_sess.mobile,
+    NULL,
+    'नया पानी टैंकर अनुरोध ' || v_id,
+    'New Water Tanker Request ' || v_id,
+    v_sess.name || ' (वार्ड ' || p_ward || ') द्वारा ' || p_capacity_liters || 'L टैंकर अनुरोध।',
+    v_sess.name || ' (Ward ' || p_ward || ') requested a ' || p_capacity_liters || 'L water tanker.',
+    'Push'
+  );
 
   RETURN jsonb_build_object(
     'booking', jsonb_build_object(
@@ -1531,6 +1830,22 @@ BEGIN
   INSERT INTO jcb_bookings (id, citizen_id, citizen_mobile, citizen_name, ward_id, address, lat, lng, work_type, duration_hours, preferred_date, description, status, notes)
   VALUES (v_id, v_sess.user_id, v_sess.mobile, v_sess.name, p_ward, p_address, p_lat, p_lng, p_work_type, p_duration_hours, p_preferred_date, NULLIF(trim(COALESCE(p_description, '')), ''), 'Approved', NULLIF(trim(COALESCE(p_notes, '')), ''));
 
+  PERFORM public._app_notify_request_stakeholders(
+    NULL,
+    v_sess.mobile,
+    'roads',
+    NULL,
+    NULL,
+    'citizen',
+    v_sess.mobile,
+    NULL,
+    'नया JCB मशीनरी अनुरोध ' || v_id,
+    'New JCB Machinery Request ' || v_id,
+    v_sess.name || ' (वार्ड ' || p_ward || ') द्वारा JCB कार्य अनुरोध: ' || p_work_type || '.',
+    v_sess.name || ' (Ward ' || p_ward || ') requested JCB machinery for ' || p_work_type || '.',
+    'Push'
+  );
+
   RETURN jsonb_build_object(
     'booking', jsonb_build_object(
       'id', v_id,
@@ -1574,9 +1889,14 @@ BEGIN
     'read', is_read,
     'complaintId', complaint_id,
     'targetMobile', target_mobile,
+    'targetEmployeeId', target_employee_id,
     'time', created_at
   ) ORDER BY created_at DESC), '[]'::jsonb) INTO v_rows
-  FROM (SELECT * FROM notifications WHERE target_mobile = v_sess.mobile OR target_mobile IS NULL ORDER BY created_at DESC LIMIT 50) n;
+  FROM (
+    SELECT * FROM notifications
+    WHERE target_mobile = v_sess.mobile OR (target_mobile IS NULL AND target_employee_id IS NULL)
+    ORDER BY created_at DESC LIMIT 50
+  ) n;
 
   RETURN jsonb_build_object('notifications', v_rows);
 END;
@@ -1593,6 +1913,85 @@ DECLARE
 BEGIN
   v_sess := public._app_require_citizen(p_token);
   UPDATE notifications SET is_read = TRUE WHERE target_mobile = v_sess.mobile;
+  RETURN jsonb_build_object('ok', TRUE);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.rpc_citizen_mark_notification_read(p_token TEXT, p_id UUID)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_sess app_sessions%ROWTYPE;
+BEGIN
+  v_sess := public._app_require_citizen(p_token);
+  UPDATE notifications SET is_read = TRUE WHERE id = p_id AND target_mobile = v_sess.mobile;
+  RETURN jsonb_build_object('ok', TRUE);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.rpc_officer_get_notifications(p_token TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_sess app_sessions%ROWTYPE;
+  v_rows JSONB;
+BEGIN
+  v_sess := public._app_require_employee(p_token);
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+    'id', id,
+    'titleHi', title_hi,
+    'titleEn', title_en,
+    'bodyHi', body_hi,
+    'bodyEn', body_en,
+    'channel', channel,
+    'read', is_read,
+    'complaintId', complaint_id,
+    'targetMobile', target_mobile,
+    'targetEmployeeId', target_employee_id,
+    'time', created_at
+  ) ORDER BY created_at DESC), '[]'::jsonb) INTO v_rows
+  FROM (
+    SELECT * FROM notifications
+    WHERE target_employee_id = v_sess.user_id
+    ORDER BY created_at DESC LIMIT 50
+  ) n;
+
+  RETURN jsonb_build_object('notifications', v_rows);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.rpc_officer_mark_notifications_read(p_token TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_sess app_sessions%ROWTYPE;
+BEGIN
+  v_sess := public._app_require_employee(p_token);
+  UPDATE notifications SET is_read = TRUE WHERE target_employee_id = v_sess.user_id;
+  RETURN jsonb_build_object('ok', TRUE);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.rpc_officer_mark_notification_read(p_token TEXT, p_id UUID)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_sess app_sessions%ROWTYPE;
+BEGIN
+  v_sess := public._app_require_employee(p_token);
+  UPDATE notifications SET is_read = TRUE WHERE id = p_id AND target_employee_id = v_sess.user_id;
   RETURN jsonb_build_object('ok', TRUE);
 END;
 $$;
@@ -1628,10 +2027,7 @@ BEGIN
     'assignedTo', c.assigned_to,
     'rating', c.rating,
     'ratingComment', c.feedback_comment,
-    'history', COALESCE((
-      SELECT jsonb_agg(jsonb_build_object('time', h.created_at, 'status', h.status, 'note', h.note, 'by', h.actor_name) ORDER BY h.created_at ASC)
-      FROM complaint_history h WHERE h.complaint_id = c.id
-    ), '[]'::jsonb)
+    'history', public._app_complaint_history_json(c.id)
   ) ORDER BY c.created_at DESC), '[]'::jsonb) INTO v_rows
   FROM complaints c
   WHERE (
@@ -1661,11 +2057,74 @@ SET search_path = public
 AS $$
 DECLARE
   v_sess app_sessions%ROWTYPE;
+  v_comp complaints%ROWTYPE;
+  v_staff employees%ROWTYPE;
+  v_prev_staff employees%ROWTYPE;
+  v_prev_assigned UUID;
+  v_is_reassign BOOLEAN := FALSE;
+  v_clean_note TEXT := NULLIF(trim(COALESCE(p_note, '')), '');
+  v_actor TEXT;
+  v_prev_staff_hi TEXT;
+  v_prev_staff_en TEXT;
+  v_staff_hi TEXT;
+  v_staff_en TEXT;
 BEGIN
   v_sess := public._app_require_employee(p_token, ARRAY['dept_officer', 'cmo', 'mayor', 'admin']);
+  SELECT * INTO v_comp FROM complaints WHERE id = p_complaint_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Complaint not found' USING ERRCODE = 'P0002';
+  END IF;
+  SELECT * INTO v_staff FROM employees WHERE id = p_staff_id;
+  v_prev_assigned := v_comp.assigned_to;
+  IF v_prev_assigned IS NOT NULL THEN
+    SELECT * INTO v_prev_staff FROM employees WHERE id = v_prev_assigned;
+    IF FOUND THEN
+      v_prev_staff_hi := NULLIF(COALESCE(v_prev_staff.name_hi, v_prev_staff.name_en, v_prev_staff.emp_code), '');
+      v_prev_staff_en := NULLIF(COALESCE(v_prev_staff.name_en, v_prev_staff.name_hi, v_prev_staff.emp_code), '');
+    END IF;
+  END IF;
+  v_is_reassign := (v_prev_assigned IS NOT NULL)
+    OR EXISTS (SELECT 1 FROM complaint_history WHERE complaint_id = p_complaint_id AND status = 'Assigned');
+  v_actor := COALESCE(v_sess.name, v_sess.emp_code);
+  v_staff_hi := COALESCE(NULLIF(v_staff.name_hi, ''), v_staff.name_en, 'फील्ड स्टाफ');
+  v_staff_en := COALESCE(NULLIF(v_staff.name_en, ''), v_staff.name_hi, 'field staff');
+
   UPDATE complaints SET assigned_to = p_staff_id, status = 'Assigned', updated_at = NOW() WHERE id = p_complaint_id;
-  INSERT INTO complaint_history (complaint_id, status, note, actor_name, actor_employee_id)
-  VALUES (p_complaint_id, 'Assigned', COALESCE(NULLIF(trim(COALESCE(p_note, '')), ''), 'Assigned to field staff.'), COALESCE(v_sess.name, v_sess.emp_code), v_sess.user_id);
+  PERFORM public._app_log_complaint_activity(
+    p_complaint_id,
+    'Assigned',
+    CASE
+      WHEN v_is_reassign AND v_prev_staff_en IS NOT NULL THEN 'Reassigned from ' || v_prev_staff_en || ' to ' || v_staff_en || '.'
+      WHEN v_is_reassign THEN 'Reassigned to ' || v_staff_en || '.'
+      ELSE 'Assigned to ' || v_staff_en || '.'
+    END,
+    v_actor,
+    v_sess.user_id,
+    v_sess.role,
+    CASE WHEN v_is_reassign THEN 'Reassigned' ELSE 'Assigned' END,
+    CASE WHEN v_is_reassign THEN 'पुनः सौंपी गई (Reassigned)' ELSE 'सौंपी गई (Assigned)' END,
+    v_clean_note,
+    CASE WHEN v_is_reassign THEN v_prev_staff_en ELSE NULL END,
+    CASE WHEN v_is_reassign THEN v_prev_staff_hi ELSE NULL END,
+    v_staff_en,
+    v_staff_hi
+  );
+
+  PERFORM public._app_notify_request_stakeholders(
+    p_complaint_id,
+    v_comp.citizen_mobile,
+    v_comp.category_id,
+    p_staff_id,
+    v_prev_assigned,
+    'employee',
+    NULL,
+    v_sess.user_id,
+    'शिकायत ' || p_complaint_id || ' सौंपी गई',
+    'Request ' || p_complaint_id || ' Assigned',
+    v_actor || ' द्वारा ' || v_staff_hi || ' को कार्य सौंपा गया' || COALESCE(': ' || v_clean_note, '।'),
+    v_actor || ' assigned the request to ' || v_staff_en || COALESCE(': ' || v_clean_note, '.'),
+    'Push'
+  );
   RETURN jsonb_build_object('ok', TRUE);
 END;
 $$;
@@ -1682,12 +2141,43 @@ SET search_path = public
 AS $$
 DECLARE
   v_sess app_sessions%ROWTYPE;
-  v_status TEXT;
+  v_comp complaints%ROWTYPE;
+  v_clean_note TEXT := trim(p_note);
+  v_actor TEXT;
 BEGIN
   v_sess := public._app_require_employee(p_token, ARRAY['dept_officer', 'cmo', 'mayor', 'admin']);
-  SELECT status INTO v_status FROM complaints WHERE id = p_complaint_id;
-  INSERT INTO complaint_history (complaint_id, status, note, actor_name, actor_employee_id)
-  VALUES (p_complaint_id, COALESCE(v_status, 'Assigned'), trim(p_note), COALESCE(v_sess.name, v_sess.emp_code), v_sess.user_id);
+  SELECT * INTO v_comp FROM complaints WHERE id = p_complaint_id;
+  v_actor := COALESCE(v_sess.name, v_sess.emp_code);
+
+  IF FOUND THEN
+    PERFORM public._app_log_complaint_activity(
+      p_complaint_id,
+      COALESCE(v_comp.status, 'Assigned'),
+      v_clean_note,
+      v_actor,
+      v_sess.user_id,
+      v_sess.role,
+      'Official Remark / Directive Added',
+      'अधिकारी टिप्पणी / निर्देश दर्ज',
+      v_clean_note
+    );
+
+    PERFORM public._app_notify_request_stakeholders(
+      p_complaint_id,
+      v_comp.citizen_mobile,
+      v_comp.category_id,
+      v_comp.assigned_to,
+      NULL,
+      'employee',
+      NULL,
+      v_sess.user_id,
+      'शिकायत ' || p_complaint_id || ' पर अधिकारी टिप्पणी',
+      'Officer Remark on ' || p_complaint_id,
+      v_actor || ': ' || v_clean_note,
+      v_actor || ': ' || v_clean_note,
+      'Info'
+    );
+  END IF;
   RETURN jsonb_build_object('ok', TRUE);
 END;
 $$;
@@ -1703,11 +2193,43 @@ SET search_path = public
 AS $$
 DECLARE
   v_sess app_sessions%ROWTYPE;
+  v_comp complaints%ROWTYPE;
+  v_actor TEXT;
 BEGIN
   v_sess := public._app_require_employee(p_token);
+  SELECT * INTO v_comp FROM complaints WHERE id = p_complaint_id;
+  v_actor := COALESCE(v_sess.name, v_sess.emp_code);
+
   UPDATE complaints SET status = 'In progress', updated_at = NOW() WHERE id = p_complaint_id;
-  INSERT INTO complaint_history (complaint_id, status, note, actor_name, actor_employee_id)
-  VALUES (p_complaint_id, 'In progress', 'Field team reached site and started work.', COALESCE(v_sess.name, v_sess.emp_code), v_sess.user_id);
+  PERFORM public._app_log_complaint_activity(
+    p_complaint_id,
+    'In progress',
+    'Field team reached site and started work.',
+    v_actor,
+    v_sess.user_id,
+    v_sess.role,
+    'Work Started on Site',
+    'स्थल पर कार्य प्रारंभ',
+    NULL
+  );
+
+  IF v_comp.id IS NOT NULL THEN
+    PERFORM public._app_notify_request_stakeholders(
+      p_complaint_id,
+      v_comp.citizen_mobile,
+      v_comp.category_id,
+      v_comp.assigned_to,
+      NULL,
+      'employee',
+      NULL,
+      v_sess.user_id,
+      'कार्य प्रारंभ: ' || p_complaint_id,
+      'Work Started: ' || p_complaint_id,
+      v_actor || ' द्वारा मौके पर कार्य प्रारंभ किया गया (In progress)।',
+      'On-site work started by ' || v_actor || ' (Status: In progress).',
+      'Push'
+    );
+  END IF;
   RETURN jsonb_build_object('ok', TRUE);
 END;
 $$;
@@ -1725,11 +2247,44 @@ SET search_path = public
 AS $$
 DECLARE
   v_sess app_sessions%ROWTYPE;
+  v_comp complaints%ROWTYPE;
+  v_clean_remark TEXT := trim(p_remark);
+  v_actor TEXT;
 BEGIN
   v_sess := public._app_require_employee(p_token);
+  SELECT * INTO v_comp FROM complaints WHERE id = p_complaint_id;
+  v_actor := COALESCE(v_sess.name, v_sess.emp_code);
+
   UPDATE complaints SET status = 'Resolved', after_photo_url = p_after_photo, resolved_at = NOW(), updated_at = NOW() WHERE id = p_complaint_id;
-  INSERT INTO complaint_history (complaint_id, status, note, actor_name, actor_employee_id)
-  VALUES (p_complaint_id, 'Resolved', trim(p_remark), COALESCE(v_sess.name, v_sess.emp_code), v_sess.user_id);
+  PERFORM public._app_log_complaint_activity(
+    p_complaint_id,
+    'Resolved',
+    v_clean_remark,
+    v_actor,
+    v_sess.user_id,
+    v_sess.role,
+    'Complaint Resolved with Photo Evidence',
+    'फोटो साक्ष्य सहित शिकायत निराकृत',
+    v_clean_remark
+  );
+
+  IF v_comp.id IS NOT NULL THEN
+    PERFORM public._app_notify_request_stakeholders(
+      p_complaint_id,
+      v_comp.citizen_mobile,
+      v_comp.category_id,
+      v_comp.assigned_to,
+      NULL,
+      'employee',
+      NULL,
+      v_sess.user_id,
+      'शिकायत ' || p_complaint_id || ' निराकृत हुई',
+      'Request ' || p_complaint_id || ' Resolved',
+      v_actor || ' द्वारा निराकरण पूर्ण: ' || v_clean_remark,
+      'Resolved by ' || v_actor || ': ' || v_clean_remark,
+      'SMS'
+    );
+  END IF;
   RETURN jsonb_build_object('ok', TRUE);
 END;
 $$;
@@ -2232,15 +2787,37 @@ SET search_path = public
 AS $$
 DECLARE
   v_sess app_sessions%ROWTYPE;
+  v_booking water_tanker_bookings%ROWTYPE;
+  v_actor TEXT;
 BEGIN
   v_sess := public._app_require_employee(p_token, ARRAY['admin', 'dept_officer']);
+  v_actor := COALESCE(v_sess.name, v_sess.emp_code);
   UPDATE water_tanker_bookings
   SET status = COALESCE(p_patch->>'status', status),
       assigned_driver_name = COALESCE(p_patch->>'driverName', p_patch->>'assignedDriver', assigned_driver_name),
       vehicle_number = COALESCE(p_patch->>'vehicleNo', p_patch->>'vehicleNumber', vehicle_number),
       notes = COALESCE(p_patch->>'remarks', p_patch->>'notes', notes),
       updated_at = NOW()
-  WHERE id = p_id;
+  WHERE id = p_id
+  RETURNING * INTO v_booking;
+
+  IF FOUND THEN
+    PERFORM public._app_notify_request_stakeholders(
+      NULL,
+      v_booking.citizen_mobile,
+      'water',
+      NULL,
+      NULL,
+      'employee',
+      NULL,
+      v_sess.user_id,
+      'पानी टैंकर बुकिंग ' || p_id || ' अपडेट',
+      'Water Tanker Booking ' || p_id || ' Updated',
+      v_actor || ' द्वारा स्थिति अद्यतित: ' || v_booking.status || COALESCE(' (' || NULLIF(v_booking.notes, '') || ')', ''),
+      'Updated to ' || v_booking.status || ' by ' || v_actor || COALESCE(' — ' || NULLIF(v_booking.notes, ''), '.'),
+      'Push'
+    );
+  END IF;
   RETURN jsonb_build_object('ok', TRUE);
 END;
 $$;
@@ -2288,15 +2865,37 @@ SET search_path = public
 AS $$
 DECLARE
   v_sess app_sessions%ROWTYPE;
+  v_booking jcb_bookings%ROWTYPE;
+  v_actor TEXT;
 BEGIN
   v_sess := public._app_require_employee(p_token, ARRAY['admin', 'dept_officer']);
+  v_actor := COALESCE(v_sess.name, v_sess.emp_code);
   UPDATE jcb_bookings
   SET status = COALESCE(p_patch->>'status', status),
       assigned_operator_name = COALESCE(p_patch->>'operatorName', p_patch->>'assignedOperator', assigned_operator_name),
       vehicle_number = COALESCE(p_patch->>'vehicleNumber', vehicle_number),
       notes = COALESCE(p_patch->>'remarks', p_patch->>'notes', notes),
       updated_at = NOW()
-  WHERE id = p_id;
+  WHERE id = p_id
+  RETURNING * INTO v_booking;
+
+  IF FOUND THEN
+    PERFORM public._app_notify_request_stakeholders(
+      NULL,
+      v_booking.citizen_mobile,
+      'roads',
+      NULL,
+      NULL,
+      'employee',
+      NULL,
+      v_sess.user_id,
+      'JCB बुकिंग ' || p_id || ' अपडेट',
+      'JCB Booking ' || p_id || ' Updated',
+      v_actor || ' द्वारा स्थिति अद्यतित: ' || v_booking.status || COALESCE(' (' || NULLIF(v_booking.notes, '') || ')', ''),
+      'Updated to ' || v_booking.status || ' by ' || v_actor || COALESCE(' — ' || NULLIF(v_booking.notes, ''), '.'),
+      'Push'
+    );
+  END IF;
   RETURN jsonb_build_object('ok', TRUE);
 END;
 $$;
@@ -2313,7 +2912,10 @@ DECLARE
     '_app_get_session(text)',
     '_app_require_citizen(text)',
     '_app_require_employee(text,text[])',
-    '_app_require_otp_server(text)'
+    '_app_require_otp_server(text)',
+    '_app_complaint_history_json(text)',
+    '_app_log_complaint_activity(text,text,text,text,uuid,text,text,text,text,text,text,text,text)',
+    '_app_notify_request_stakeholders(text,text,text,uuid,uuid,text,text,uuid,text,text,text,text,text)'
   ];
   public_fns TEXT[] := ARRAY[
     'rpc_public_bootstrap()',
@@ -2345,7 +2947,11 @@ DECLARE
     'rpc_citizen_create_jcb_booking(text,integer,text,double precision,double precision,text,integer,date,text,text)',
     'rpc_citizen_get_notifications(text)',
     'rpc_citizen_mark_notifications_read(text)',
+    'rpc_citizen_mark_notification_read(text,uuid)',
     'rpc_officer_get_complaints(text)',
+    'rpc_officer_get_notifications(text)',
+    'rpc_officer_mark_notifications_read(text)',
+    'rpc_officer_mark_notification_read(text,uuid)',
     'rpc_officer_assign_complaint(text,text,uuid,text)',
     'rpc_officer_add_directive(text,text,text)',
     'rpc_officer_start_work(text,text)',

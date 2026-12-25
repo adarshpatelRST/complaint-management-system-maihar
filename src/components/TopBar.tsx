@@ -2,6 +2,7 @@ import React from 'react';
 import { ArrowLeft, Bell, Landmark, Moon, ShieldCheck, Sun, User } from 'lucide-react';
 import { CAN_SWITCH_PORTAL } from '../config/appFlavor';
 import { useApp } from '../store/AppContext';
+import { isNotificationForCitizen, isNotificationForEmployee } from '../utils/format';
 
 interface TopBarProps {
   title: string;
@@ -26,16 +27,21 @@ export const TopBar: React.FC<TopBarProps> = ({
     notifications,
     complaints,
     citizen,
+    loggedInEmployee,
+    officerRole,
     t,
   } = useApp();
+  const isOfficerActive = Boolean(
+    loggedInEmployee && officerRole && (appMode === 'officer' || !citizen.isAuthenticated)
+  );
   const myComplaintIds = new Set(
     complaints.filter((c) => c.mobile === citizen.mobile).map((c) => c.id)
   );
   const unreadCount = notifications.filter((n) => {
     if (n.read) return false;
-    if (n.targetMobile) return n.targetMobile === citizen.mobile;
-    if (n.complaintId) return myComplaintIds.has(n.complaintId);
-    return true;
+    return isOfficerActive
+      ? isNotificationForEmployee(n, loggedInEmployee?.id)
+      : isNotificationForCitizen(n, citizen.mobile, myComplaintIds);
   }).length;
 
   return (

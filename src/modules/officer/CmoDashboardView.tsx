@@ -23,15 +23,20 @@ import { ICON_CIRCLE_THEMES, UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
 import { ComplaintCategoryId, ComplaintStatus } from '../../types';
 import { formatDateTime, formatDurationMs } from '../../utils/format';
+import { getLatestActivityItem } from '../../utils/activityHistory';
 import { exportCsvFile } from '../../utils/nativeBridge';
 import { OfficerComplaintDetail } from './OfficerComplaintDetail';
 import { useOfficerBackHandler } from './officerBackNavigation';
 
 interface CmoDashboardViewProps {
   role?: 'cmo' | 'mayor';
+  focusedComplaint?: { id: string; seq: number } | null;
 }
 
-export const CmoDashboardView: React.FC<CmoDashboardViewProps> = ({ role = 'cmo' }) => {
+export const CmoDashboardView: React.FC<CmoDashboardViewProps> = ({
+  role = 'cmo',
+  focusedComplaint,
+}) => {
   const { complaints, employees, payments, notices, loggedInEmployee, language, t, showToast } =
     useApp();
   // const [activeTab, setActiveTab] = useState<'analytics' | 'requests'>('analytics');
@@ -48,6 +53,13 @@ export const CmoDashboardView: React.FC<CmoDashboardViewProps> = ({ role = 'cmo'
     setTabHistory(['analytics']);
     setViewingId(null);
   }, [role, loggedInEmployee?.id]);
+
+  useEffect(() => {
+    if (focusedComplaint?.id) {
+      navigateTab('requests');
+      setViewingId(focusedComplaint.id);
+    }
+  }, [focusedComplaint?.seq, focusedComplaint?.id]);
 
   // useEffect(() => {
   //   const onOfficerBack = (e: Event) => {
@@ -106,10 +118,11 @@ export const CmoDashboardView: React.FC<CmoDashboardViewProps> = ({ role = 'cmo'
     );
     const resolvedWithinSla = resolvedOrClosed.filter((c) => {
       const resolvedEvent =
-        [...c.history].reverse().find((h) => h.status === 'Resolved') ||
-        c.history[c.history.length - 1];
+        getLatestActivityItem(c.history, 'Resolved') ||
+        getLatestActivityItem(c.history);
+      const eventTime = resolvedEvent?.time || c.createdAt;
       const elapsedHrs =
-        (new Date(resolvedEvent.time).getTime() - new Date(c.createdAt).getTime()) /
+        (new Date(eventTime).getTime() - new Date(c.createdAt).getTime()) /
         (60 * 60 * 1000);
       return elapsedHrs <= CATEGORY_SLA_MAP[c.category];
     }).length;

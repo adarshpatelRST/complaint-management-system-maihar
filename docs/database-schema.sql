@@ -115,9 +115,30 @@ CREATE TABLE IF NOT EXISTS complaint_history (
   note TEXT NOT NULL,
   actor_name TEXT NOT NULL,
   actor_employee_id UUID REFERENCES employees(id),
+  actor_role TEXT,
+  actor_name_hi TEXT,
+  actor_name_en TEXT,
+  action_en TEXT,
+  action_hi TEXT,
+  remark TEXT,
+  prev_assignee_en TEXT,
+  prev_assignee_hi TEXT,
+  new_assignee_en TEXT,
+  new_assignee_hi TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE complaint_history ADD COLUMN IF NOT EXISTS actor_role TEXT;
+ALTER TABLE complaint_history ADD COLUMN IF NOT EXISTS actor_name_hi TEXT;
+ALTER TABLE complaint_history ADD COLUMN IF NOT EXISTS actor_name_en TEXT;
+ALTER TABLE complaint_history ADD COLUMN IF NOT EXISTS action_en TEXT;
+ALTER TABLE complaint_history ADD COLUMN IF NOT EXISTS action_hi TEXT;
+ALTER TABLE complaint_history ADD COLUMN IF NOT EXISTS remark TEXT;
+ALTER TABLE complaint_history ADD COLUMN IF NOT EXISTS prev_assignee_en TEXT;
+ALTER TABLE complaint_history ADD COLUMN IF NOT EXISTS prev_assignee_hi TEXT;
+ALTER TABLE complaint_history ADD COLUMN IF NOT EXISTS new_assignee_en TEXT;
+ALTER TABLE complaint_history ADD COLUMN IF NOT EXISTS new_assignee_hi TEXT;
 CREATE INDEX IF NOT EXISTS idx_complaint_history_cid ON complaint_history (complaint_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_complaint_history_cid_desc ON complaint_history (complaint_id, created_at DESC);
 
 -- -----------------------------------------------------------------------------
 -- 5. WATER TANKER & JCB BOOKINGS
@@ -291,6 +312,7 @@ CREATE TABLE IF NOT EXISTS notifications (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_notifications_mobile ON notifications (target_mobile, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notifications_employee ON notifications (target_employee_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS audit_logs (
   id BIGSERIAL PRIMARY KEY,

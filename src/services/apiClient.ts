@@ -712,6 +712,44 @@ export const apiClient = {
     return apiRequest<{ ok: boolean }>('/citizen/notifications/read-all', { method: 'POST' });
   },
 
+  markCitizenNotificationRead(id: string) {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ ok: boolean }>('rpc_citizen_mark_notification_read', {
+        p_token: requireAccessToken(),
+        p_id: id,
+      });
+    }
+    return apiRequest<{ ok: boolean }>(`/citizen/notifications/${id}/read`, { method: 'POST' });
+  },
+
+  getOfficerNotifications() {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ notifications: AppNotification[] }>('rpc_officer_get_notifications', {
+        p_token: requireAccessToken(),
+      });
+    }
+    return apiRequest<{ notifications: AppNotification[] }>('/officer/notifications');
+  },
+
+  markAllOfficerNotificationsRead() {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ ok: boolean }>('rpc_officer_mark_notifications_read', {
+        p_token: requireAccessToken(),
+      });
+    }
+    return apiRequest<{ ok: boolean }>('/officer/notifications/read-all', { method: 'POST' });
+  },
+
+  markOfficerNotificationRead(id: string) {
+    if (isAmplifyBackendMode()) {
+      return amplifyRpc<{ ok: boolean }>('rpc_officer_mark_notification_read', {
+        p_token: requireAccessToken(),
+        p_id: id,
+      });
+    }
+    return apiRequest<{ ok: boolean }>(`/officer/notifications/${id}/read`, { method: 'POST' });
+  },
+
   // Officer & Admin Endpoints
   async getScopedOfficerComplaints() {
     const res = isAmplifyBackendMode()

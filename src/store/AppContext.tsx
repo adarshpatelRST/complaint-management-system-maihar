@@ -3,6 +3,7 @@ import { App as CapApp } from '@capacitor/app';
 import { APP_FLAVOR, resolveInitialAppMode } from '../config/appFlavor';
 import { apiClient, getTokens, isLiveApiEnabled } from '../services/apiClient';
 import { isNativeApp } from '../utils/nativeBridge';
+import { buildComplaintActivityEntry } from '../utils/activityHistory';
 import { HELPLINES, SAMPLE_PHOTOS } from '../constants';
 import {
   createSeedComplaints,
@@ -25,6 +26,7 @@ import {
 } from '../data/seedData';
 import { TRANSLATIONS, Translations } from '../translations';
 import {
+  ActivityActorRole,
   AppMode,
   AppNotification,
   CitizenAccount,
@@ -546,12 +548,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const fetchBookings =
         !currentRole || currentRole === 'admin' || currentRole === 'dept_officer';
 
-      const [meRes, compRes, empRes, tankerRes, jcbRes] = await Promise.allSettled([
+      const [meRes, compRes, empRes, tankerRes, jcbRes, notifRes] = await Promise.allSettled([
         apiClient.getMyOfficerProfile(),
         apiClient.getScopedOfficerComplaints(),
         fetchEmployees ? apiClient.getAdminEmployees() : Promise.resolve(null),
         fetchBookings ? apiClient.getAdminTankerBookings() : Promise.resolve(null),
         fetchBookings ? apiClient.getAdminJcbBookings() : Promise.resolve(null),
+        apiClient.getOfficerNotifications(),
       ]);
 
       const me = meRes.status === 'fulfilled' ? meRes.value : null;
@@ -559,9 +562,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const emp = empRes.status === 'fulfilled' ? empRes.value : null;
       const tanker = tankerRes.status === 'fulfilled' ? tankerRes.value : null;
       const jcb = jcbRes.status === 'fulfilled' ? jcbRes.value : null;
+      const notif = notifRes.status === 'fulfilled' ? notifRes.value : null;
       const stillHasToken = Boolean(getTokens());
 
-      if (me || comp || emp || tanker || jcb || !stillHasToken) {
+      if (me || comp || emp || tanker || jcb || notif || !stillHasToken) {
         setState((prev: any) => {
           if (!stillHasToken) {
             return {
@@ -603,6 +607,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ? tanker.bookings
               : prev.waterTankerBookings,
             jcbBookings: Array.isArray(jcb?.bookings) ? jcb.bookings : prev.jcbBookings,
+            notifications: Array.isArray(notif?.notifications)
+              ? notif.notifications
+              : prev.notifications,
           };
         });
       }
@@ -759,11 +766,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     titleEn: string,
     bodyHi: string,
     bodyEn: string,
-    channel: 'SMS' | 'Push',
+    channel: 'SMS' | 'Push' | 'Info',
     complaintId?: string,
-    targetMobile?: string
+    targetMobile?: string,
+    targetEmployeeId?: string
   ) => {
-    // REAL INTEGRATION NOTE: Connect to SMS Gateway (DLT-approved NIC/MSG91) and Firebase Cloud Messaging (FCM) push service
     const notif: AppNotification = {
       id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       titleHi,
@@ -775,6 +782,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       channel,
       complaintId,
       targetMobile,
+      targetEmployeeId,
     };
     setState((prev) => ({
       ...prev,
@@ -785,6 +793,87 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       state.language === 'hi' ? bodyHi : bodyEn,
       channel
     );
+  };
+
+  /**
+   * Common stakeholder notification dispatcher for local/offline synchronization
+   * across Citizen, CMO, Admin, Mayor, matching Department Supervisor, and assigned
+   * Field Staff — strictly excluding the actor performing the action.
+   */
+  const dispatchStakeholderNotifications = (input: {
+    complaintId?: string;
+    citizenMobile?: string;
+    categoryId: string;
+    assignedTo?: string;
+    extraEmployeeId?: string;
+    actorType: 'citizen' | 'employee';
+    actorMobile?: string;
+    actorEmployeeId?: string;
+    titleHi: string;
+    titleEn: string;
+    bodyHi: string;
+    bodyEn: string;
+    channel?: 'SMS' | 'Push' | 'Info';
+  }) => {
+    const now = new Date().toISOString();
+    const channel = input.channel || 'Push';
+    const created: AppNotification[] = [];
+
+    if (
+      input.citizenMobile &&
+      !(input.actorType === 'citizen' && input.actorMobile === input.citizenMobile)
+    ) {
+      created.push({
+        id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        titleHi: input.titleHi,
+        titleEn: input.titleEn,
+        bodyHi: input.bodyHi,
+        bodyEn: input.bodyEn,
+        time: now,
+        read: false,
+        channel,
+        complaintId: input.complaintId,
+        targetMobile: input.citizenMobile,
+      });
+    }
+
+    const notifiedEmployeeIds = new Set<string>();
+    for (const emp of stateRef.current.employees) {
+      if (!emp.active) continue;
+      if (input.actorType === 'employee' && input.actorEmployeeId === emp.id) continue;
+      const isLeadershipOrAdmin = emp.role === 'cmo' || emp.role === 'mayor' || emp.role === 'admin';
+      const isMatchingSupervisor =
+        emp.role === 'dept_officer' &&
+        (emp.department === 'all' ||
+          emp.department === input.categoryId ||
+          (emp.department === 'water' && input.categoryId === 'handpump'));
+      const isAssignedStaff = Boolean(input.assignedTo && emp.id === input.assignedTo);
+      const isPreviousStaff = Boolean(input.extraEmployeeId && emp.id === input.extraEmployeeId);
+      if (isLeadershipOrAdmin || isMatchingSupervisor || isAssignedStaff || isPreviousStaff) {
+        if (!notifiedEmployeeIds.has(emp.id)) {
+          notifiedEmployeeIds.add(emp.id);
+          created.push({
+            id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            titleHi: input.titleHi,
+            titleEn: input.titleEn,
+            bodyHi: input.bodyHi,
+            bodyEn: input.bodyEn,
+            time: now,
+            read: false,
+            channel,
+            complaintId: input.complaintId,
+            targetEmployeeId: emp.id,
+          });
+        }
+      }
+    }
+
+    if (created.length > 0) {
+      setState((prev) => ({
+        ...prev,
+        notifications: [...created, ...prev.notifications],
+      }));
+    }
   };
 
   const setLanguage = (language: Language) => {
@@ -1084,6 +1173,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isAuthenticated: false,
         ...(isLiveApiEnabled() ? { mobile: '', name: '' } : {}),
       },
+      ...(isLiveApiEnabled() ? { notifications: [] } : {}),
       loggedInEmployeeId: null,
       officerRole: null,
     }));
@@ -1204,6 +1294,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       appMode: 'officer',
       loggedInEmployeeId: null,
       officerRole: null,
+      ...(isLiveApiEnabled() ? { notifications: [] } : {}),
       citizen: {
         ...prev.citizen,
         isAuthenticated: false,
@@ -1241,18 +1332,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...prev,
           complaints: [created, ...prev.complaints.filter((c) => c.id !== created.id)],
         }));
-        pushNotification(
-          isAppIssue ? `ऐप समस्या ${created.id} दर्ज हुई` : `शिकायत ${created.id} दर्ज हुई`,
-          isAppIssue ? `App Issue ${created.id} Reported` : `Complaint ${created.id} Registered`,
-          isAppIssue
-            ? `आपकी ऐप संबंधी शिकायत सीधे नगर पालिका IT व्यवस्थापक (Admin) को प्रेषित कर दी गई है।`
-            : `आपकी शिकायत वार्ड ${created.ward} हेतु सफलतापूर्वक दर्ज की गई है।`,
-          isAppIssue
-            ? `Your app issue has been routed directly to the Municipal Admin.`
-            : `Your grievance for Ward ${created.ward} has been logged.`,
-          'SMS',
-          created.id,
-          state.citizen.mobile
+        showToast(
+          state.language === 'hi'
+            ? isAppIssue
+              ? `ऐप समस्या ${created.id} दर्ज हुई`
+              : `शिकायत ${created.id} दर्ज हुई`
+            : isAppIssue
+              ? `App Issue ${created.id} Reported`
+              : `Complaint ${created.id} Registered`,
+          state.language === 'hi'
+            ? `वार्ड ${created.ward} हेतु शिकायत दर्ज की गई।`
+            : `Your request for Ward ${created.ward} has been logged.`,
+          'SMS'
         );
         return created;
       } catch (err) {
@@ -1290,7 +1381,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       status: initialStatus,
       assignedTo: assignedAdmin,
       history: [
-        {
+        buildComplaintActivityEntry({
           time: now,
           status: initialStatus,
           note: isAppIssue
@@ -1300,26 +1391,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             : state.language === 'hi'
               ? 'नागरिक द्वारा ऐप के माध्यम से शिकायत दर्ज की गई।'
               : 'Complaint registered via citizen portal.',
-          by: state.citizen.name,
-        },
+          action: isAppIssue ? 'Complaint Registered & Assigned' : 'Complaint Registered',
+          actionHi: isAppIssue ? 'शिकायत दर्ज एवं असाइन' : 'शिकायत दर्ज',
+          remark: input.description?.trim() || null,
+          actorRole: 'citizen',
+          actorName: state.citizen.name || state.citizen.mobile,
+        }),
       ],
     };
     setState((prev) => ({
       ...prev,
       complaints: [newComplaint, ...prev.complaints],
     }));
-    pushNotification(
-      isAppIssue ? `ऐप समस्या ${id} दर्ज हुई` : `शिकायत ${id} दर्ज हुई`,
-      isAppIssue ? `App Issue ${id} Reported` : `Complaint ${id} Registered`,
-      isAppIssue
-        ? `आपकी ऐप संबंधी शिकायत सीधे नगर पालिका IT व्यवस्थापक (Admin) को प्रेषित कर दी गई है।`
-        : `आपकी शिकायत वार्ड ${input.ward} हेतु सफलतापूर्वक दर्ज की गई है।`,
-      isAppIssue
-        ? `Your app issue has been routed directly to the Municipal Admin.`
+    dispatchStakeholderNotifications({
+      complaintId: id,
+      citizenMobile: state.citizen.mobile,
+      categoryId: input.category,
+      assignedTo: assignedAdmin,
+      actorType: 'citizen',
+      actorMobile: state.citizen.mobile,
+      titleHi: isAppIssue ? `नई ऐप समस्या ${id}` : `नई शिकायत ${id} दर्ज`,
+      titleEn: isAppIssue ? `New App Issue ${id}` : `New Request ${id} Registered`,
+      bodyHi: `${state.citizen.name} (वार्ड ${input.ward}) ने शिकायत दर्ज की: ${input.landmark.trim()}`,
+      bodyEn: `${state.citizen.name} (Ward ${input.ward}) reported an issue at ${input.landmark.trim()}.`,
+      channel: 'Push',
+    });
+    showToast(
+      state.language === 'hi' ? `शिकायत ${id} दर्ज हुई` : `Complaint ${id} Registered`,
+      state.language === 'hi'
+        ? `वार्ड ${input.ward} हेतु आपकी शिकायत दर्ज की गई।`
         : `Your grievance for Ward ${input.ward} has been logged.`,
-      'SMS',
-      id,
-      state.citizen.mobile
+      'SMS'
     );
     return newComplaint;
   };
@@ -1344,64 +1446,123 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
       return;
     }
-    const staffLabel = staff.nameHi;
-    const actor =
-      assignedBy ||
-      (state.loggedInEmployeeId
-        ? state.employees.find((e) => e.id === state.loggedInEmployeeId)?.nameHi
-        : undefined) ||
-      'विभाग अधिकारी';
+    const staffLabel = state.language === 'hi' ? staff.nameHi : staff.nameEn;
+    const prevAssigned = targetComplaint.assignedTo;
+    const actingEmployee = state.loggedInEmployeeId
+      ? state.employees.find((e) => e.id === state.loggedInEmployeeId)
+      : undefined;
+    const actorName =
+      (actingEmployee
+        ? state.language === 'hi'
+          ? actingEmployee.nameHi
+          : actingEmployee.nameEn
+        : assignedBy) || 'Officer';
+    const actorNameHi = actingEmployee?.nameHi || actorName;
+    const actorNameEn = actingEmployee?.nameEn || actorName;
+    const actorRole: ActivityActorRole = actingEmployee?.role || state.officerRole || 'dept_officer';
     const now = new Date().toISOString();
+    const cleanNote = note?.trim();
     setState((prev) => ({
       ...prev,
       complaints: prev.complaints.map((c) => {
         if (c.id !== complaintId) return c;
-        const isReassign = Boolean(c.assignedTo);
-        const historyNote =
-          note && note.trim()
-            ? `${staffLabel} को सौंपी गई: ${note.trim()}`
-            : isReassign
-              ? `${staffLabel} को पुनः सौंपी गई।`
-              : `${staffLabel} को निराकरण हेतु सौंपी गई।`;
+        const prevStaff = c.assignedTo
+          ? prev.employees.find((e) => e.id === c.assignedTo)
+          : undefined;
+        const isReassign =
+          Boolean(c.assignedTo) || c.history.some((h) => h.status === 'Assigned');
+        const prevStaffEn = prevStaff?.nameEn || prevStaff?.nameHi || null;
+        const prevStaffHi = prevStaff?.nameHi || prevStaff?.nameEn || null;
+        const historyNote = isReassign
+          ? prevStaff
+            ? state.language === 'hi'
+              ? `${prevStaff.nameHi} से ${staff.nameHi} को पुनः सौंपी गई।`
+              : `Reassigned from ${prevStaff.nameEn} to ${staff.nameEn}.`
+            : state.language === 'hi'
+              ? `${staff.nameHi} को पुनः सौंपी गई।`
+              : `Reassigned to ${staff.nameEn}.`
+          : state.language === 'hi'
+            ? `${staff.nameHi} को सौंपी गई।`
+            : `Assigned to ${staff.nameEn}.`;
         return {
           ...c,
           assignedTo: staffId,
           status: c.status === 'Registered' || c.status === 'Reopened' ? 'Assigned' : c.status,
           history: [
             ...c.history,
-            {
+            buildComplaintActivityEntry({
               time: now,
               status: 'Assigned',
               note: historyNote,
-              by: actor,
-            },
+              action: isReassign ? 'Reassigned' : 'Assigned',
+              actionHi: isReassign ? 'पुनः सौंपी गई (Reassigned)' : 'सौंपी गई (Assigned)',
+              remark: cleanNote || null,
+              actorRole,
+              actorName,
+              actorNameHi,
+              actorNameEn,
+              actorEmployeeId: actingEmployee?.id || state.loggedInEmployeeId || null,
+              prevAssignee: isReassign ? prevStaffEn : null,
+              prevAssigneeHi: isReassign ? prevStaffHi : null,
+              newAssignee: staff.nameEn,
+              newAssigneeHi: staff.nameHi,
+            }),
           ],
         };
       }),
     }));
-    pushNotification(
-      `शिकायत ${complaintId} सौंपी गई`,
-      `Complaint ${complaintId} Assigned`,
-      `${actor} द्वारा फील्ड स्टाफ ${staffLabel} को कार्य सौंपा गया।`,
-      `Assigned to field staff ${staff.nameEn}.`,
-      'Push',
-      complaintId,
-      targetComplaint.mobile
+    if (!isLiveApiEnabled()) {
+      dispatchStakeholderNotifications({
+        complaintId,
+        citizenMobile: targetComplaint.mobile,
+        categoryId: targetComplaint.category,
+        assignedTo: staffId,
+        extraEmployeeId: prevAssigned,
+        actorType: 'employee',
+        actorEmployeeId: state.loggedInEmployeeId || undefined,
+        titleHi: `शिकायत ${complaintId} सौंपी गई`,
+        titleEn: `Request ${complaintId} Assigned`,
+        bodyHi: `${actorNameHi} द्वारा ${staff.nameHi} को कार्य सौंपा गया${cleanNote ? `: ${cleanNote}` : '।'}`,
+        bodyEn: `${actorNameEn} assigned the request to ${staff.nameEn}${cleanNote ? `: ${cleanNote}` : '.'}`,
+        channel: 'Push',
+      });
+    }
+    showToast(
+      state.language === 'hi' ? `शिकायत ${complaintId} सौंपी गई` : `Complaint ${complaintId} Assigned`,
+      state.language === 'hi' ? `स्टाफ: ${staffLabel}` : `Assigned to ${staff.nameEn}`,
+      'Info'
     );
     if (isLiveApiEnabled() && getTokens()) {
-      void apiClient.assignComplaint(complaintId, staffId, note).catch((err) => {
-        showToast(
-          state.language === 'hi' ? 'असाइनमेंट सिंक त्रुटि' : 'Assignment Sync Error',
-          err instanceof Error ? err.message : undefined,
-          'Info'
-        );
-      });
+      void apiClient
+        .assignComplaint(complaintId, staffId, note)
+        .then(() => refreshAppData({ silent: true }))
+        .catch((err) => {
+          showToast(
+            state.language === 'hi' ? 'असाइनमेंट सिंक त्रुटि' : 'Assignment Sync Error',
+            err instanceof Error ? err.message : undefined,
+            'Info'
+          );
+        });
     }
   };
 
   const addOfficerDirective = (complaintId: string, note: string, byLabel: string) => {
     if (!note.trim()) return;
+    const targetComplaint = state.complaints.find((c) => c.id === complaintId);
+    const actingEmployee = state.loggedInEmployeeId
+      ? state.employees.find((e) => e.id === state.loggedInEmployeeId)
+      : undefined;
+    const actorName =
+      (actingEmployee
+        ? state.language === 'hi'
+          ? actingEmployee.nameHi
+          : actingEmployee.nameEn
+        : byLabel) || 'Officer';
+    const actorNameHi = actingEmployee?.nameHi || actorName;
+    const actorNameEn = actingEmployee?.nameEn || actorName;
+    const actorRole: ActivityActorRole = actingEmployee?.role || state.officerRole || 'dept_officer';
     const now = new Date().toISOString();
+    const cleanNote = note.trim();
     setState((prev) => ({
       ...prev,
       complaints: prev.complaints.map((c) => {
@@ -1410,24 +1571,61 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...c,
           history: [
             ...c.history,
-            {
+            buildComplaintActivityEntry({
               time: now,
               status: c.status,
-              note: note.trim(),
-              by: byLabel,
-            },
+              note: cleanNote,
+              action: 'Official Remark / Directive Added',
+              actionHi: 'अधिकारी टिप्पणी / निर्देश दर्ज',
+              remark: cleanNote,
+              actorRole,
+              actorName,
+              actorNameHi,
+              actorNameEn,
+              actorEmployeeId: actingEmployee?.id || state.loggedInEmployeeId || null,
+            }),
           ],
         };
       }),
     }));
+    if (targetComplaint && !isLiveApiEnabled()) {
+      dispatchStakeholderNotifications({
+        complaintId,
+        citizenMobile: targetComplaint.mobile,
+        categoryId: targetComplaint.category,
+        assignedTo: targetComplaint.assignedTo,
+        actorType: 'employee',
+        actorEmployeeId: state.loggedInEmployeeId || undefined,
+        titleHi: `शिकायत ${complaintId} पर अधिकारी टिप्पणी`,
+        titleEn: `Officer Remark on ${complaintId}`,
+        bodyHi: `${byLabel}: ${cleanNote}`,
+        bodyEn: `${byLabel}: ${cleanNote}`,
+        channel: 'Info',
+      });
+    }
     showToast(TRANSLATIONS[state.language].directiveSavedToast, complaintId, 'Info');
     if (isLiveApiEnabled() && getTokens()) {
-      void apiClient.addOfficerDirective(complaintId, note.trim()).catch(() => {});
+      void apiClient
+        .addOfficerDirective(complaintId, cleanNote)
+        .then(() => refreshAppData({ silent: true }))
+        .catch(() => {});
     }
   };
 
   const startComplaintWork = (complaintId: string, staffName: string) => {
     const targetComplaint = state.complaints.find((c) => c.id === complaintId);
+    const actingEmployee = state.loggedInEmployeeId
+      ? state.employees.find((e) => e.id === state.loggedInEmployeeId)
+      : undefined;
+    const actorName =
+      (actingEmployee
+        ? state.language === 'hi'
+          ? actingEmployee.nameHi
+          : actingEmployee.nameEn
+        : staffName) || staffName;
+    const actorNameHi = actingEmployee?.nameHi || actorName;
+    const actorNameEn = actingEmployee?.nameEn || actorName;
+    const actorRole: ActivityActorRole = actingEmployee?.role || state.officerRole || 'field_staff';
     const now = new Date().toISOString();
     setState((prev) => ({
       ...prev,
@@ -1438,27 +1636,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           status: 'In progress',
           history: [
             ...c.history,
-            {
+            buildComplaintActivityEntry({
               time: now,
               status: 'In progress',
-              note: 'फील्ड टीम स्थल पर पहुँच गई है और कार्य प्रारंभ कर दिया गया है।',
-              by: staffName,
-            },
+              note:
+                state.language === 'hi'
+                  ? 'फील्ड टीम स्थल पर पहुँच गई है और कार्य प्रारंभ कर दिया गया है।'
+                  : 'Field team reached the site and started work.',
+              action: 'Work Started on Site',
+              actionHi: 'स्थल पर कार्य प्रारंभ',
+              actorRole,
+              actorName,
+              actorNameHi,
+              actorNameEn,
+              actorEmployeeId: actingEmployee?.id || state.loggedInEmployeeId || null,
+            }),
           ],
         };
       }),
     }));
-    pushNotification(
-      `कार्य प्रारंभ: ${complaintId}`,
-      `Work Started: ${complaintId}`,
-      `${staffName} द्वारा मौके पर कार्य प्रारंभ किया गया।`,
-      `Field work started by ${staffName}.`,
-      'Push',
-      complaintId,
-      targetComplaint?.mobile
+    if (targetComplaint && !isLiveApiEnabled()) {
+      dispatchStakeholderNotifications({
+        complaintId,
+        citizenMobile: targetComplaint.mobile,
+        categoryId: targetComplaint.category,
+        assignedTo: targetComplaint.assignedTo,
+        actorType: 'employee',
+        actorEmployeeId: state.loggedInEmployeeId || undefined,
+        titleHi: `कार्य प्रारंभ: ${complaintId}`,
+        titleEn: `Work Started: ${complaintId}`,
+        bodyHi: `${staffName} द्वारा मौके पर कार्य प्रारंभ किया गया (In progress)।`,
+        bodyEn: `On-site work started by ${staffName} (Status: In progress).`,
+        channel: 'Push',
+      });
+    }
+    showToast(
+      state.language === 'hi' ? `कार्य प्रारंभ: ${complaintId}` : `Work Started: ${complaintId}`,
+      undefined,
+      'Info'
     );
     if (isLiveApiEnabled() && getTokens()) {
-      void apiClient.startComplaintWork(complaintId).catch(() => {});
+      void apiClient
+        .startComplaintWork(complaintId)
+        .then(() => refreshAppData({ silent: true }))
+        .catch(() => {});
     }
   };
 
@@ -1469,7 +1690,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     staffName: string
   ) => {
     const targetComplaint = state.complaints.find((c) => c.id === complaintId);
+    const actingEmployee = state.loggedInEmployeeId
+      ? state.employees.find((e) => e.id === state.loggedInEmployeeId)
+      : undefined;
+    const actorName =
+      (actingEmployee
+        ? state.language === 'hi'
+          ? actingEmployee.nameHi
+          : actingEmployee.nameEn
+        : staffName) || staffName;
+    const actorNameHi = actingEmployee?.nameHi || actorName;
+    const actorNameEn = actingEmployee?.nameEn || actorName;
+    const actorRole: ActivityActorRole = actingEmployee?.role || state.officerRole || 'field_staff';
     const now = new Date().toISOString();
+    const cleanRemark = remark.trim();
     setState((prev) => ({
       ...prev,
       complaints: prev.complaints.map((c) => {
@@ -1480,24 +1714,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           afterPhoto,
           history: [
             ...c.history,
-            {
+            buildComplaintActivityEntry({
               time: now,
               status: 'Resolved',
-              note: remark.trim(),
-              by: staffName,
-            },
+              note: cleanRemark,
+              action: 'Complaint Resolved with Photo Evidence',
+              actionHi: 'फोटो साक्ष्य सहित शिकायत निराकृत',
+              remark: cleanRemark,
+              actorRole,
+              actorName,
+              actorNameHi,
+              actorNameEn,
+              actorEmployeeId: actingEmployee?.id || state.loggedInEmployeeId || null,
+            }),
           ],
         };
       }),
     }));
-    pushNotification(
-      `शिकायत ${complaintId} निराकृत हुई`,
-      `Complaint ${complaintId} Resolved`,
-      'निराकरण फोटो अपलोड हो गया है। कृपया नागरिक ऐप में रेटिंग दें।',
-      'Resolution photo uploaded. Citizen can now rate or reopen.',
-      'SMS',
-      complaintId,
-      targetComplaint?.mobile
+    if (targetComplaint && !isLiveApiEnabled()) {
+      dispatchStakeholderNotifications({
+        complaintId,
+        citizenMobile: targetComplaint.mobile,
+        categoryId: targetComplaint.category,
+        assignedTo: targetComplaint.assignedTo,
+        actorType: 'employee',
+        actorEmployeeId: state.loggedInEmployeeId || undefined,
+        titleHi: `शिकायत ${complaintId} निराकृत हुई`,
+        titleEn: `Request ${complaintId} Resolved`,
+        bodyHi: `${staffName} द्वारा निराकरण पूर्ण: ${cleanRemark}`,
+        bodyEn: `Resolved by ${staffName}: ${cleanRemark}`,
+        channel: 'SMS',
+      });
+    }
+    showToast(
+      state.language === 'hi' ? `शिकायत ${complaintId} निराकृत` : `Complaint ${complaintId} Resolved`,
+      undefined,
+      'Info'
     );
     if (isLiveApiEnabled() && getTokens()) {
       void (async () => {
@@ -1507,13 +1759,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             'complaints',
             `${complaintId}-after.jpg`
           );
-          await apiClient.resolveComplaint(complaintId, uploadedAfter, remark.trim());
+          await apiClient.resolveComplaint(complaintId, uploadedAfter, cleanRemark);
           setState((prev) => ({
             ...prev,
             complaints: prev.complaints.map((c) =>
               c.id === complaintId ? { ...c, afterPhoto: uploadedAfter } : c
             ),
           }));
+          void refreshAppData({ silent: true });
         } catch (err) {
           showToast(
             state.language === 'hi' ? 'निराकरण फोटो अपलोड विफल' : 'Resolution Upload Failed',
@@ -1526,7 +1779,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const rateComplaint = (complaintId: string, rating: number, comment?: string) => {
+    const targetComplaint = state.complaints.find((c) => c.id === complaintId);
     const now = new Date().toISOString();
+    const cleanComment = comment?.trim();
     setState((prev) => ({
       ...prev,
       complaints: prev.complaints.map((c) => {
@@ -1535,37 +1790,67 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...c,
           status: 'Closed',
           rating,
-          ratingComment: comment?.trim() || undefined,
+          ratingComment: cleanComment || undefined,
           history: [
             ...c.history,
-            {
+            buildComplaintActivityEntry({
               time: now,
               status: 'Closed',
-              note: comment?.trim()
-                ? `नागरिक ने ${rating} स्टार रेटिंग दी: ${comment.trim()}`
-                : `नागरिक ने ${rating} स्टार रेटिंग देकर शिकायत बंद की।`,
-              by: prev.citizen.name,
-            },
+              note: cleanComment
+                ? state.language === 'hi'
+                  ? `नागरिक ने ${rating} स्टार रेटिंग देकर शिकायत बंद की।`
+                  : `Citizen rated ${rating}/5 stars and closed the complaint.`
+                : state.language === 'hi'
+                  ? `नागरिक ने ${rating} स्टार रेटिंग देकर शिकायत बंद की।`
+                  : `Citizen rated ${rating}/5 stars and closed the complaint.`,
+              action: `Rated (${rating}/5★) & Closed`,
+              actionHi: `रेटिंग (${rating}/5★) व शिकायत बंद`,
+              remark: cleanComment || null,
+              actorRole: 'citizen',
+              actorName: prev.citizen.name || prev.citizen.mobile,
+            }),
           ],
         };
       }),
     }));
-    pushNotification(
-      `प्रतिक्रिया प्राप्त (${complaintId})`,
-      `Feedback Recorded (${complaintId})`,
-      `आपकी ${rating}★ रेटिंग दर्ज हो गई है। शिकायत बंद कर दी गई है।`,
-      `Your ${rating}★ rating was saved and the complaint is now closed.`,
-      'Push',
-      complaintId,
-      state.citizen.mobile
+    if (targetComplaint && !isLiveApiEnabled()) {
+      dispatchStakeholderNotifications({
+        complaintId,
+        citizenMobile: targetComplaint.mobile,
+        categoryId: targetComplaint.category,
+        assignedTo: targetComplaint.assignedTo,
+        actorType: 'citizen',
+        actorMobile: state.citizen.mobile,
+        titleHi: `शिकायत ${complaintId} बंद (${rating}★)`,
+        titleEn: `Request ${complaintId} Rated & Closed (${rating}★)`,
+        bodyHi: cleanComment
+          ? `नागरिक ने ${rating}★ रेटिंग देकर शिकायत बंद की: ${cleanComment}`
+          : `नागरिक ने ${rating}★ रेटिंग देकर शिकायत बंद की।`,
+        bodyEn: cleanComment
+          ? `Citizen closed the complaint with ${rating}★ rating: ${cleanComment}`
+          : `Citizen closed the complaint with ${rating}★ rating.`,
+        channel: 'Push',
+      });
+    }
+    showToast(
+      state.language === 'hi' ? `प्रतिक्रिया सहेजी गई (${complaintId})` : `Feedback Recorded (${complaintId})`,
+      state.language === 'hi'
+        ? `आपकी ${rating}★ रेटिंग सहेजी गई और शिकायत बंद हो गई।`
+        : `Your ${rating}★ rating was saved and complaint closed.`,
+      'Info'
     );
     if (isLiveApiEnabled() && getTokens()) {
-      void apiClient.rateComplaint(complaintId, rating, comment?.trim()).catch(() => {});
+      void apiClient
+        .rateComplaint(complaintId, rating, cleanComment)
+        .then(() => refreshAppData({ silent: true }))
+        .catch(() => {});
     }
   };
 
   const reopenComplaint = (complaintId: string, reason: string) => {
+    const targetComplaint = state.complaints.find((c) => c.id === complaintId);
     const now = new Date().toISOString();
+    const cleanReason = reason.trim();
     setState((prev) => ({
       ...prev,
       complaints: prev.complaints.map((c) => {
@@ -1576,27 +1861,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           rating: undefined,
           history: [
             ...c.history,
-            {
+            buildComplaintActivityEntry({
               time: now,
               status: 'Reopened',
-              note: `नागरिक द्वारा पुनः खोली गई: ${reason.trim()}`,
-              by: prev.citizen.name,
-            },
+              note:
+                state.language === 'hi'
+                  ? 'नागरिक द्वारा शिकायत पुनः खोली गई।'
+                  : 'Complaint reopened by citizen.',
+              action: 'Complaint Reopened',
+              actionHi: 'शिकायत पुनः खोली गई',
+              remark: cleanReason,
+              actorRole: 'citizen',
+              actorName: prev.citizen.name || prev.citizen.mobile,
+            }),
           ],
         };
       }),
     }));
-    pushNotification(
-      `शिकायत ${complaintId} पुनः खोली गई`,
-      `Complaint ${complaintId} Reopened`,
-      'संबंधित विभाग अधिकारी को पुनः जांच हेतु सूचित कर दिया गया है।',
-      'Concerned department officer has been alerted for re-inspection.',
-      'SMS',
-      complaintId,
-      state.citizen.mobile
+    if (targetComplaint && !isLiveApiEnabled()) {
+      dispatchStakeholderNotifications({
+        complaintId,
+        citizenMobile: targetComplaint.mobile,
+        categoryId: targetComplaint.category,
+        assignedTo: targetComplaint.assignedTo,
+        actorType: 'citizen',
+        actorMobile: state.citizen.mobile,
+        titleHi: `शिकायत ${complaintId} पुनः खोली गई`,
+        titleEn: `Request ${complaintId} Reopened`,
+        bodyHi: `नागरिक ने शिकायत पुनः खोली: ${cleanReason}`,
+        bodyEn: `Citizen reopened the request: ${cleanReason}`,
+        channel: 'SMS',
+      });
+    }
+    showToast(
+      state.language === 'hi' ? `शिकायत ${complaintId} पुनः खोली गई` : `Complaint ${complaintId} Reopened`,
+      undefined,
+      'Info'
     );
     if (isLiveApiEnabled() && getTokens()) {
-      void apiClient.reopenComplaint(complaintId, reason.trim()).catch(() => {});
+      void apiClient
+        .reopenComplaint(complaintId, cleanReason)
+        .then(() => refreshAppData({ silent: true }))
+        .catch(() => {});
     }
   };
 
@@ -1620,15 +1926,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...prev,
       waterTankerBookings: [newBooking, ...prev.waterTankerBookings],
     }));
-    pushNotification(
-      `पानी टैंकर बुकिंग ${id} स्वीकृत`,
-      `Water Tanker Booking ${id} Confirmed`,
-      `वार्ड ${booking.ward} के लिए ${booking.capacityLiters}L पानी टैंकर अनुरोध दर्ज हुआ।`,
-      `Water tanker (${booking.capacityLiters}L) confirmed for Ward ${booking.ward}.`,
-      'SMS',
-      undefined,
-      booking.citizenMobile
-    );
+    if (!isLiveApiEnabled()) {
+      dispatchStakeholderNotifications({
+        citizenMobile: booking.citizenMobile,
+        categoryId: 'water',
+        actorType: 'citizen',
+        actorMobile: booking.citizenMobile,
+        titleHi: `नया पानी टैंकर अनुरोध ${id}`,
+        titleEn: `New Water Tanker Request ${id}`,
+        bodyHi: `${booking.citizenName} (वार्ड ${booking.ward}) द्वारा ${booking.capacityLiters}L टैंकर अनुरोध।`,
+        bodyEn: `${booking.citizenName} (Ward ${booking.ward}) requested a ${booking.capacityLiters}L water tanker.`,
+        channel: 'Push',
+      });
+    }
     showToast(
       state.language === 'hi' ? 'पानी टैंकर बुकिंग सफल' : 'Water Tanker Booked',
       `बुकिंग संदर्भ: ${id}`,
@@ -1681,15 +1991,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...prev,
       jcbBookings: [newBooking, ...prev.jcbBookings],
     }));
-    pushNotification(
-      `जेसीबी बुकिंग ${id} स्वीकृत`,
-      `JCB Machinery Booking ${id} Confirmed`,
-      `${booking.workType} हेतु जेसीबी सेवा अनुरोध स्वीकृत कर लिया गया है।`,
-      `JCB service request confirmed for ${booking.workType}.`,
-      'SMS',
-      undefined,
-      booking.citizenMobile
-    );
+    if (!isLiveApiEnabled()) {
+      dispatchStakeholderNotifications({
+        citizenMobile: booking.citizenMobile,
+        categoryId: 'roads',
+        actorType: 'citizen',
+        actorMobile: booking.citizenMobile,
+        titleHi: `नया JCB मशीनरी अनुरोध ${id}`,
+        titleEn: `New JCB Machinery Request ${id}`,
+        bodyHi: `${booking.citizenName} (वार्ड ${booking.ward}) द्वारा JCB कार्य अनुरोध: ${booking.workType}।`,
+        bodyEn: `${booking.citizenName} (Ward ${booking.ward}) requested JCB machinery for ${booking.workType}.`,
+        channel: 'Push',
+      });
+    }
     showToast(
       state.language === 'hi' ? 'जेसीबी बुकिंग सफल' : 'JCB Booking Confirmed',
       `बुकिंग संदर्भ: ${id}`,
@@ -2029,20 +2343,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const markAllNotificationsRead = () => {
+    const isOfficerActive = Boolean(
+      stateRef.current.loggedInEmployeeId &&
+        stateRef.current.officerRole &&
+        (stateRef.current.appMode === 'officer' || !stateRef.current.citizen.isAuthenticated)
+    );
+    const activeEmployeeId = stateRef.current.loggedInEmployeeId;
+
     setState((prev) => ({
       ...prev,
-      notifications: prev.notifications.map((n) => ({ ...n, read: true })),
+      notifications: prev.notifications.map((n) => {
+        if (isOfficerActive) {
+          return n.targetEmployeeId === activeEmployeeId ? { ...n, read: true } : n;
+        }
+        return !n.targetEmployeeId ? { ...n, read: true } : n;
+      }),
     }));
     if (isLiveApiEnabled() && getTokens()) {
-      void apiClient.markAllNotificationsRead().catch(() => {});
+      void (isOfficerActive
+        ? apiClient.markAllOfficerNotificationsRead()
+        : apiClient.markAllNotificationsRead()
+      ).catch(() => {});
     }
   };
 
   const markNotificationRead = (id: string) => {
+    const isOfficerActive = Boolean(
+      stateRef.current.loggedInEmployeeId &&
+        stateRef.current.officerRole &&
+        (stateRef.current.appMode === 'officer' || !stateRef.current.citizen.isAuthenticated)
+    );
     setState((prev) => ({
       ...prev,
       notifications: prev.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)),
     }));
+    if (isLiveApiEnabled() && getTokens()) {
+      void (isOfficerActive
+        ? apiClient.markOfficerNotificationRead(id)
+        : apiClient.markCitizenNotificationRead(id)
+      ).catch(() => {});
+    }
   };
 
   const uploadImageList = async (

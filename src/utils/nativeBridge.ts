@@ -54,6 +54,46 @@ export async function captureLiveCameraPhoto(): Promise<string> {
 }
 
 /**
+ * Picks a photo on native Android/iOS using Camera, Photo Library, or Prompt.
+ */
+export async function pickPhotoFromDevice(
+  mode: 'prompt' | 'camera' | 'photos' = 'prompt'
+): Promise<string> {
+  if (mode === 'camera' || mode === 'prompt') {
+    const perms = await Camera.checkPermissions();
+    if (perms.camera !== 'granted') {
+      const req = await Camera.requestPermissions({ permissions: ['camera'] });
+      if (mode === 'camera' && req.camera !== 'granted') {
+        const err = new Error('Camera permission denied') as Error & { code?: number };
+        err.code = 1;
+        throw err;
+      }
+    }
+  }
+
+  const source =
+    mode === 'camera'
+      ? CameraSource.Camera
+      : mode === 'photos'
+        ? CameraSource.Photos
+        : CameraSource.Prompt;
+
+  const photo = await Camera.getPhoto({
+    source,
+    resultType: CameraResultType.DataUrl,
+    quality: 75,
+    width: 1280,
+    correctOrientation: true,
+    saveToGallery: false,
+  });
+
+  if (!photo.dataUrl) {
+    throw new Error('No photo selected');
+  }
+  return photo.dataUrl;
+}
+
+/**
  * Fetches high-accuracy GPS coordinates via Capacitor Geolocation on native apps
  * and falls back cleanly to browser navigator.geolocation on web.
  */

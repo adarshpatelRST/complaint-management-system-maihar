@@ -3,6 +3,8 @@ import { Response, Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { requireAuth, requireEmployeeRoles } from '../middleware/auth.js';
+import { notifyRequestStakeholders } from '../services/notificationService.js';
+import { COMPLAINT_HISTORY_SELECT_SQL, recordComplaintActivity } from '../services/activityService.js';
 
 export const officerRoutes = Router();
 
@@ -32,11 +34,7 @@ officerRoutes.get('/complaints', async (req, res) => {
             c.before_photo_url AS "beforePhoto", c.after_photo_url AS "afterPhoto",
             c.created_at AS "createdAt", c.status, c.assigned_to AS "assignedTo",
             c.rating, c.feedback_comment AS "feedbackComment", c.reopen_count AS "reopenCount",
-            COALESCE(
-              (SELECT json_agg(json_build_object('time', h.created_at, 'status', h.status, 'note', h.note, 'by', h.actor_name) ORDER BY h.created_at ASC)
-               FROM complaint_history h WHERE h.complaint_id = c.id),
-              '[]'::json
-            ) AS history
+            ${COMPLAINT_HISTORY_SELECT_SQL} AS history
      FROM complaints c
      ${whereClause}
      ORDER BY c.created_at DESC`,
@@ -61,25 +59,79 @@ officerRoutes.post(
       return;
     }
 
+    const existingRes = await query<{
+      citizen_mobile: string;
+      category_id: string;
+      assigned_to: string | null;
+    }>(`SELECT citizen_mobile, category_id, assigned_to FROM complaints WHERE id = $1`, [req.params.id]);
+    const existing = existingRes.rows[0];
+    const staffRes = await query<{ name_hi: string; name_en: string }>(
+      `SELECT name_hi, name_en FROM employees WHERE id = $1`,
+      [parsed.data.staffId]
+    );
+    const staff = staffRes.rows[0];
+    const cleanNote = parsed.data.note?.trim();
+    const priorAssignHistRes = await query(
+      `SELECT 1 FROM complaint_history WHERE complaint_id = $1 AND status = 'Assigned' LIMIT 1`,
+      [req.params.id]
+    );
+    const prevStaffRes = existing?.assigned_to
+      ? await query<{ name_hi: string; name_en: string }>(
+          `SELECT name_hi, name_en FROM employees WHERE id = $1`,
+          [existing.assigned_to]
+        )
+      : null;
+    const prevStaff = prevStaffRes?.rows[0];
+    const isReassign = Boolean(existing?.assigned_to) || (priorAssignHistRes.rowCount || 0) > 0;
+    const prevStaffHi = prevStaff?.name_hi || prevStaff?.name_en || null;
+    const prevStaffEn = prevStaff?.name_en || prevStaff?.name_hi || null;
+    const staffHi = staff?.name_hi || staff?.name_en || 'फील्ड स्टाफ';
+    const staffEn = staff?.name_en || staff?.name_hi || 'field staff';
+
     await query(
       `UPDATE complaints SET assigned_to = $1, status = 'Assigned', updated_at = NOW() WHERE id = $2`,
       [parsed.data.staffId, req.params.id]
     );
-    await query(
-      `INSERT INTO complaint_history (complaint_id, status, note, actor_name, actor_employee_id)
-       VALUES ($1, 'Assigned', $2, $3, $4)`,
-      [
-        req.params.id,
-        parsed.data.note?.trim() || 'Assigned to field staff.',
-        req.auth!.name || req.auth!.empCode || 'Officer',
-        req.auth!.sub,
-      ]
-    );
+    const activity = await recordComplaintActivity({
+      complaintId: req.params.id,
+      status: 'Assigned',
+      note: isReassign
+        ? prevStaffEn
+          ? `Reassigned from ${prevStaffEn} to ${staffEn}.`
+          : `Reassigned to ${staffEn}.`
+        : `Assigned to ${staffEn}.`,
+      actionEn: isReassign ? 'Reassigned' : 'Assigned',
+      actionHi: isReassign ? 'पुनः सौंपी गई (Reassigned)' : 'सौंपी गई (Assigned)',
+      remark: cleanNote || null,
+      prevAssigneeEn: isReassign ? prevStaffEn : null,
+      prevAssigneeHi: isReassign ? prevStaffHi : null,
+      newAssigneeEn: staffEn,
+      newAssigneeHi: staffHi,
+      auth: req.auth!,
+    });
+    const actorName = activity.actor.actorName;
+
+    if (existing) {
+      await notifyRequestStakeholders({
+        complaintId: req.params.id,
+        citizenMobile: existing.citizen_mobile,
+        categoryId: existing.category_id,
+        assignedTo: parsed.data.staffId,
+        extraEmployeeId: existing.assigned_to,
+        actorType: 'employee',
+        actorEmployeeId: req.auth!.sub,
+        titleHi: `शिकायत ${req.params.id} सौंपी गई`,
+        titleEn: `Request ${req.params.id} Assigned`,
+        bodyHi: `${actorName} द्वारा ${staff?.name_hi || 'फील्ड स्टाफ'} को कार्य सौंपा गया${cleanNote ? `: ${cleanNote}` : '।'}`,
+        bodyEn: `${actorName} assigned the request to ${staff?.name_en || 'field staff'}${cleanNote ? `: ${cleanNote}` : '.'}`,
+        channel: 'Push',
+      });
+    }
     res.json({ ok: true });
   }
 );
 
-// CMO / Mayor / Dept Officer directive note
+// CMO / Mayor / Dept Officer / Admin directive note
 officerRoutes.post(
   '/complaints/:id/directive',
   requireEmployeeRoles('dept_officer', 'cmo', 'mayor', 'admin'),
@@ -89,13 +141,41 @@ officerRoutes.post(
       res.status(400).json({ error: 'Directive note is required' });
       return;
     }
-    const existing = await query<{ status: string }>(`SELECT status FROM complaints WHERE id = $1`, [req.params.id]);
-    const status = existing.rows[0]?.status || 'Assigned';
-    await query(
-      `INSERT INTO complaint_history (complaint_id, status, note, actor_name, actor_employee_id)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [req.params.id, status, note, req.auth!.name || req.auth!.empCode || 'Officer', req.auth!.sub]
-    );
+    const existing = await query<{
+      status: string;
+      citizen_mobile: string;
+      category_id: string;
+      assigned_to: string | null;
+    }>(`SELECT status, citizen_mobile, category_id, assigned_to FROM complaints WHERE id = $1`, [
+      req.params.id,
+    ]);
+    const comp = existing.rows[0];
+    const status = comp?.status || 'Assigned';
+    const activity = await recordComplaintActivity({
+      complaintId: req.params.id,
+      status,
+      note,
+      actionEn: 'Official Remark / Directive Added',
+      actionHi: 'अधिकारी टिप्पणी / निर्देश दर्ज',
+      remark: note,
+      auth: req.auth!,
+    });
+    const actorName = activity.actor.actorName;
+    if (comp) {
+      await notifyRequestStakeholders({
+        complaintId: req.params.id,
+        citizenMobile: comp.citizen_mobile,
+        categoryId: comp.category_id,
+        assignedTo: comp.assigned_to,
+        actorType: 'employee',
+        actorEmployeeId: req.auth!.sub,
+        titleHi: `शिकायत ${req.params.id} पर अधिकारी टिप्पणी`,
+        titleEn: `Officer Remark on ${req.params.id}`,
+        bodyHi: `${actorName}: ${note}`,
+        bodyEn: `${actorName}: ${note}`,
+        channel: 'Info',
+      });
+    }
     res.json({ ok: true });
   }
 );
@@ -105,12 +185,38 @@ officerRoutes.post(
   '/complaints/:id/start',
   requireEmployeeRoles('field_staff', 'dept_officer', 'admin'),
   async (req, res) => {
+    const existing = await query<{
+      citizen_mobile: string;
+      category_id: string;
+      assigned_to: string | null;
+    }>(`SELECT citizen_mobile, category_id, assigned_to FROM complaints WHERE id = $1`, [req.params.id]);
+    const comp = existing.rows[0];
+
     await query(`UPDATE complaints SET status = 'In progress', updated_at = NOW() WHERE id = $1`, [req.params.id]);
-    await query(
-      `INSERT INTO complaint_history (complaint_id, status, note, actor_name, actor_employee_id)
-       VALUES ($1, 'In progress', 'Work started on site by field staff.', $2, $3)`,
-      [req.params.id, req.auth!.name || req.auth!.empCode || 'Field Staff', req.auth!.sub]
-    );
+    const activity = await recordComplaintActivity({
+      complaintId: req.params.id,
+      status: 'In progress',
+      note: 'Work started on site by field staff.',
+      actionEn: 'Work Started on Site',
+      actionHi: 'स्थल पर कार्य प्रारंभ',
+      auth: req.auth!,
+    });
+    const actorName = activity.actor.actorName;
+    if (comp) {
+      await notifyRequestStakeholders({
+        complaintId: req.params.id,
+        citizenMobile: comp.citizen_mobile,
+        categoryId: comp.category_id,
+        assignedTo: comp.assigned_to,
+        actorType: 'employee',
+        actorEmployeeId: req.auth!.sub,
+        titleHi: `कार्य प्रारंभ: ${req.params.id}`,
+        titleEn: `Work Started: ${req.params.id}`,
+        bodyHi: `${actorName} द्वारा मौके पर कार्य प्रारंभ किया गया (In progress)।`,
+        bodyEn: `On-site work started by ${actorName} (Status: In progress).`,
+        channel: 'Push',
+      });
+    }
     res.json({ ok: true });
   }
 );
@@ -130,18 +236,72 @@ officerRoutes.post(
       return;
     }
 
+    const existing = await query<{
+      citizen_mobile: string;
+      category_id: string;
+      assigned_to: string | null;
+    }>(`SELECT citizen_mobile, category_id, assigned_to FROM complaints WHERE id = $1`, [req.params.id]);
+    const comp = existing.rows[0];
+    const cleanRemark = parsed.data.remark.trim();
+
     await query(
       `UPDATE complaints SET status = 'Resolved', after_photo_url = $1, resolved_at = NOW(), updated_at = NOW() WHERE id = $2`,
       [parsed.data.afterPhoto, req.params.id]
     );
-    await query(
-      `INSERT INTO complaint_history (complaint_id, status, note, actor_name, actor_employee_id)
-       VALUES ($1, 'Resolved', $2, $3, $4)`,
-      [req.params.id, parsed.data.remark.trim(), req.auth!.name || req.auth!.empCode || 'Field Staff', req.auth!.sub]
-    );
+    const activity = await recordComplaintActivity({
+      complaintId: req.params.id,
+      status: 'Resolved',
+      note: cleanRemark,
+      actionEn: 'Complaint Resolved with Photo Evidence',
+      actionHi: 'फोटो साक्ष्य सहित शिकायत निराकृत',
+      remark: cleanRemark,
+      auth: req.auth!,
+    });
+    const actorName = activity.actor.actorName;
+    if (comp) {
+      await notifyRequestStakeholders({
+        complaintId: req.params.id,
+        citizenMobile: comp.citizen_mobile,
+        categoryId: comp.category_id,
+        assignedTo: comp.assigned_to,
+        actorType: 'employee',
+        actorEmployeeId: req.auth!.sub,
+        titleHi: `शिकायत ${req.params.id} निराकृत हुई`,
+        titleEn: `Request ${req.params.id} Resolved`,
+        bodyHi: `${actorName} द्वारा निराकरण पूर्ण: ${cleanRemark}`,
+        bodyEn: `Resolved by ${actorName}: ${cleanRemark}`,
+        channel: 'SMS',
+      });
+    }
     res.json({ ok: true });
   }
 );
+
+officerRoutes.get('/notifications', async (req, res) => {
+  const rows = await query(
+    `SELECT id, title_hi AS "titleHi", title_en AS "titleEn", body_hi AS "bodyHi", body_en AS "bodyEn",
+            channel, is_read AS read, complaint_id AS "complaintId", target_mobile AS "targetMobile",
+            target_employee_id AS "targetEmployeeId", created_at AS time
+     FROM notifications
+     WHERE target_employee_id = $1
+     ORDER BY created_at DESC LIMIT 50`,
+    [req.auth!.sub]
+  );
+  res.json({ notifications: rows.rows });
+});
+
+officerRoutes.post('/notifications/read-all', async (req, res) => {
+  await query(`UPDATE notifications SET is_read = TRUE WHERE target_employee_id = $1`, [req.auth!.sub]);
+  res.json({ ok: true });
+});
+
+officerRoutes.post('/notifications/:id/read', async (req, res) => {
+  await query(`UPDATE notifications SET is_read = TRUE WHERE id = $1 AND target_employee_id = $2`, [
+    req.params.id,
+    req.auth!.sub,
+  ]);
+  res.json({ ok: true });
+});
 
 // Admin: Manage Employees & Shared Admin DB Error Helper
 function handleAdminDbError(err: unknown, res: Response, fallbackMsg = 'Database operation failed.') {
@@ -652,16 +812,32 @@ officerRoutes.get('/admin/bookings/tanker', requireEmployeeRoles('admin', 'dept_
 
 officerRoutes.patch('/admin/bookings/tanker/:id', requireEmployeeRoles('admin', 'dept_officer'), async (req, res) => {
   const b = req.body || {};
-  await query(
+  const updated = await query<{ citizen_mobile: string; status: string; notes: string | null }>(
     `UPDATE water_tanker_bookings
      SET status = COALESCE($1, status),
          assigned_driver_name = COALESCE($2, assigned_driver_name),
          vehicle_number = COALESCE($3, vehicle_number),
          notes = COALESCE($4, notes),
          updated_at = NOW()
-     WHERE id = $5`,
+     WHERE id = $5
+     RETURNING citizen_mobile, status, notes`,
     [b.status || null, b.assignedDriver || null, b.vehicleNumber || null, b.notes || null, req.params.id]
   );
+  const booking = updated.rows[0];
+  if (booking) {
+    const actorName = req.auth!.name || req.auth!.empCode || 'Officer';
+    await notifyRequestStakeholders({
+      citizenMobile: booking.citizen_mobile,
+      categoryId: 'water',
+      actorType: 'employee',
+      actorEmployeeId: req.auth!.sub,
+      titleHi: `पानी टैंकर बुकिंग ${req.params.id} अपडेट`,
+      titleEn: `Water Tanker Booking ${req.params.id} Updated`,
+      bodyHi: `${actorName} द्वारा स्थिति अद्यतित: ${booking.status}${booking.notes ? ` (${booking.notes})` : ''}`,
+      bodyEn: `Updated to ${booking.status} by ${actorName}${booking.notes ? ` — ${booking.notes}` : '.'}`,
+      channel: 'Push',
+    });
+  }
   res.json({ ok: true });
 });
 
@@ -678,15 +854,31 @@ officerRoutes.get('/admin/bookings/jcb', requireEmployeeRoles('admin', 'dept_off
 
 officerRoutes.patch('/admin/bookings/jcb/:id', requireEmployeeRoles('admin', 'dept_officer'), async (req, res) => {
   const b = req.body || {};
-  await query(
+  const updated = await query<{ citizen_mobile: string; status: string; notes: string | null }>(
     `UPDATE jcb_bookings
      SET status = COALESCE($1, status),
          assigned_operator_name = COALESCE($2, assigned_operator_name),
          vehicle_number = COALESCE($3, vehicle_number),
          notes = COALESCE($4, notes),
          updated_at = NOW()
-     WHERE id = $5`,
+     WHERE id = $5
+     RETURNING citizen_mobile, status, notes`,
     [b.status || null, b.assignedOperator || null, b.vehicleNumber || null, b.notes || null, req.params.id]
   );
+  const booking = updated.rows[0];
+  if (booking) {
+    const actorName = req.auth!.name || req.auth!.empCode || 'Officer';
+    await notifyRequestStakeholders({
+      citizenMobile: booking.citizen_mobile,
+      categoryId: 'roads',
+      actorType: 'employee',
+      actorEmployeeId: req.auth!.sub,
+      titleHi: `JCB बुकिंग ${req.params.id} अपडेट`,
+      titleEn: `JCB Booking ${req.params.id} Updated`,
+      bodyHi: `${actorName} द्वारा स्थिति अद्यतित: ${booking.status}${booking.notes ? ` (${booking.notes})` : ''}`,
+      bodyEn: `Updated to ${booking.status} by ${actorName}${booking.notes ? ` — ${booking.notes}` : '.'}`,
+      channel: 'Push',
+    });
+  }
   res.json({ ok: true });
 });

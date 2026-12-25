@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { requireAuth, requireCitizen } from '../middleware/auth.js';
+import { notifyRequestStakeholders } from '../services/notificationService.js';
+import { COMPLAINT_HISTORY_SELECT_SQL, recordComplaintActivity } from '../services/activityService.js';
 
 export const citizenRoutes = Router();
 
@@ -15,11 +17,7 @@ citizenRoutes.get('/complaints', async (req, res) => {
             c.before_photo_url AS "beforePhoto", c.after_photo_url AS "afterPhoto",
             c.created_at AS "createdAt", c.status, c.assigned_to AS "assignedTo",
             c.rating, c.feedback_comment AS "feedbackComment", c.reopen_count AS "reopenCount",
-            COALESCE(
-              (SELECT json_agg(json_build_object('time', h.created_at, 'status', h.status, 'note', h.note, 'by', h.actor_name) ORDER BY h.created_at ASC)
-               FROM complaint_history h WHERE h.complaint_id = c.id),
-              '[]'::json
-            ) AS history
+            ${COMPLAINT_HISTORY_SELECT_SQL} AS history
      FROM complaints c
      WHERE c.citizen_mobile = $1
      ORDER BY c.created_at DESC`,
@@ -61,23 +59,34 @@ citizenRoutes.post('/complaints', async (req, res) => {
     [id, req.auth!.sub, req.auth!.mobile, req.auth!.name || 'Citizen', ward, category, landmark.trim(), lat, lng, description?.trim() || null, beforePhoto || null]
   );
 
-  await query(
-    `INSERT INTO complaint_history (complaint_id, status, note, actor_name)
-     VALUES ($1, 'Registered', 'Registered by citizen with live GPS.', $2)`,
-    [id, req.auth!.name || req.auth!.mobile]
-  );
+  const activity = await recordComplaintActivity({
+    complaintId: id,
+    status: 'Registered',
+    note: 'Registered by citizen with live GPS.',
+    actionEn: 'Complaint Registered',
+    actionHi: 'शिकायत दर्ज',
+    remark: description?.trim() || null,
+    auth: req.auth!,
+  });
+
+  const citizenLabel = activity.actor.actorName;
+  await notifyRequestStakeholders({
+    complaintId: id,
+    citizenMobile: req.auth!.mobile,
+    categoryId: category,
+    actorType: 'citizen',
+    actorMobile: req.auth!.mobile,
+    titleHi: `नई शिकायत ${id} दर्ज`,
+    titleEn: `New Request ${id} Registered`,
+    bodyHi: `${citizenLabel} (वार्ड ${ward}) ने ${category} शिकायत दर्ज की: ${landmark.trim()}`,
+    bodyEn: `${citizenLabel} (Ward ${ward}) reported a ${category} complaint at ${landmark.trim()}.`,
+    channel: 'Push',
+  });
 
   res.status(201).json({
     complaint: {
       ...inserted.rows[0],
-      history: [
-        {
-          time: inserted.rows[0].createdAt,
-          status: 'Registered',
-          note: 'Registered by citizen with live GPS.',
-          by: req.auth!.name || req.auth!.mobile,
-        },
-      ],
+      history: [activity.entry],
     },
   });
 });
@@ -93,8 +102,14 @@ citizenRoutes.post('/complaints/:id/rate', async (req, res) => {
     return;
   }
 
-  const check = await query<{ id: string; citizen_mobile: string; status: string }>(
-    `SELECT id, citizen_mobile, status FROM complaints WHERE id = $1`,
+  const check = await query<{
+    id: string;
+    citizen_mobile: string;
+    category_id: string;
+    assigned_to: string | null;
+    status: string;
+  }>(
+    `SELECT id, citizen_mobile, category_id, assigned_to, status FROM complaints WHERE id = $1`,
     [req.params.id]
   );
   const existing = check.rows[0];
@@ -107,15 +122,38 @@ citizenRoutes.post('/complaints/:id/rate', async (req, res) => {
     return;
   }
 
+  const commentText = parsed.data.comment?.trim();
   await query(
     `UPDATE complaints SET rating = $1, feedback_comment = $2, status = 'Closed', closed_at = NOW(), updated_at = NOW() WHERE id = $3`,
-    [parsed.data.rating, parsed.data.comment?.trim() || null, existing.id]
+    [parsed.data.rating, commentText || null, existing.id]
   );
-  await query(
-    `INSERT INTO complaint_history (complaint_id, status, note, actor_name)
-     VALUES ($1, 'Closed', $2, $3)`,
-    [existing.id, `Citizen rated ${parsed.data.rating}/5 stars.`, req.auth!.name || req.auth!.mobile]
-  );
+  await recordComplaintActivity({
+    complaintId: existing.id,
+    status: 'Closed',
+    note: `Citizen rated ${parsed.data.rating}/5 stars and closed the complaint.`,
+    actionEn: `Rated (${parsed.data.rating}/5★) & Closed`,
+    actionHi: `रेटिंग (${parsed.data.rating}/5★) व शिकायत बंद`,
+    remark: commentText || null,
+    auth: req.auth!,
+  });
+
+  await notifyRequestStakeholders({
+    complaintId: existing.id,
+    citizenMobile: existing.citizen_mobile,
+    categoryId: existing.category_id,
+    assignedTo: existing.assigned_to,
+    actorType: 'citizen',
+    actorMobile: req.auth!.mobile,
+    titleHi: `शिकायत ${existing.id} बंद (${parsed.data.rating}★)`,
+    titleEn: `Request ${existing.id} Rated & Closed (${parsed.data.rating}★)`,
+    bodyHi: commentText
+      ? `नागरिक ने ${parsed.data.rating}★ रेटिंग देकर शिकायत बंद की: ${commentText}`
+      : `नागरिक ने ${parsed.data.rating}★ रेटिंग देकर शिकायत बंद की।`,
+    bodyEn: commentText
+      ? `Citizen closed the complaint with ${parsed.data.rating}★ rating: ${commentText}`
+      : `Citizen closed the complaint with ${parsed.data.rating}★ rating.`,
+    channel: 'Push',
+  });
 
   res.json({ ok: true });
 });
@@ -127,8 +165,13 @@ citizenRoutes.post('/complaints/:id/reopen', async (req, res) => {
     return;
   }
 
-  const check = await query<{ id: string; citizen_mobile: string }>(
-    `SELECT id, citizen_mobile FROM complaints WHERE id = $1`,
+  const check = await query<{
+    id: string;
+    citizen_mobile: string;
+    category_id: string;
+    assigned_to: string | null;
+  }>(
+    `SELECT id, citizen_mobile, category_id, assigned_to FROM complaints WHERE id = $1`,
     [req.params.id]
   );
   const existing = check.rows[0];
@@ -145,11 +188,29 @@ citizenRoutes.post('/complaints/:id/reopen', async (req, res) => {
     `UPDATE complaints SET status = 'Reopened', reopen_count = reopen_count + 1, updated_at = NOW() WHERE id = $1`,
     [existing.id]
   );
-  await query(
-    `INSERT INTO complaint_history (complaint_id, status, note, actor_name)
-     VALUES ($1, 'Reopened', $2, $3)`,
-    [existing.id, reason, req.auth!.name || req.auth!.mobile]
-  );
+  await recordComplaintActivity({
+    complaintId: existing.id,
+    status: 'Reopened',
+    note: 'Complaint reopened by citizen.',
+    actionEn: 'Complaint Reopened',
+    actionHi: 'शिकायत पुनः खोली गई',
+    remark: reason,
+    auth: req.auth!,
+  });
+
+  await notifyRequestStakeholders({
+    complaintId: existing.id,
+    citizenMobile: existing.citizen_mobile,
+    categoryId: existing.category_id,
+    assignedTo: existing.assigned_to,
+    actorType: 'citizen',
+    actorMobile: req.auth!.mobile,
+    titleHi: `शिकायत ${existing.id} पुनः खोली गई`,
+    titleEn: `Request ${existing.id} Reopened`,
+    bodyHi: `नागरिक ने शिकायत पुनः खोली: ${reason}`,
+    bodyEn: `Citizen reopened the request: ${reason}`,
+    channel: 'SMS',
+  });
 
   res.json({ ok: true });
 });
@@ -194,6 +255,17 @@ citizenRoutes.post('/bookings/tanker', async (req, res) => {
      RETURNING id, citizen_mobile AS mobile, citizen_name AS name, ward_id AS ward, address, lat, lng, capacity_liters AS "capacityLiters", purpose, preferred_date::text AS "preferredDate", preferred_slot AS "preferredSlot", status, notes, created_at AS "bookedAt"`,
     [id, req.auth!.sub, req.auth!.mobile, req.auth!.name || 'Citizen', d.ward, d.address, d.lat, d.lng, d.capacityLiters, d.purpose, d.preferredDate, d.preferredSlot, d.notes || null]
   );
+  await notifyRequestStakeholders({
+    citizenMobile: req.auth!.mobile,
+    categoryId: 'water',
+    actorType: 'citizen',
+    actorMobile: req.auth!.mobile,
+    titleHi: `नया पानी टैंकर अनुरोध ${id}`,
+    titleEn: `New Water Tanker Request ${id}`,
+    bodyHi: `${req.auth!.name || req.auth!.mobile} (वार्ड ${d.ward}) द्वारा ${d.capacityLiters}L टैंकर अनुरोध।`,
+    bodyEn: `${req.auth!.name || req.auth!.mobile} (Ward ${d.ward}) requested a ${d.capacityLiters}L water tanker.`,
+    channel: 'Push',
+  });
   res.status(201).json({ booking: inserted.rows[0] });
 });
 
@@ -233,19 +305,31 @@ citizenRoutes.post('/bookings/jcb', async (req, res) => {
 
   const inserted = await query(
     `INSERT INTO jcb_bookings (id, citizen_id, citizen_mobile, citizen_name, ward_id, address, lat, lng, work_type, duration_hours, preferred_date, description, status, notes)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'Requested', $13)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'Approved', $13)
      RETURNING id, citizen_mobile AS mobile, citizen_name AS name, ward_id AS ward, address, lat, lng, work_type AS "workType", duration_hours AS "durationHours", preferred_date::text AS "preferredDate", description, status, notes, created_at AS "bookedAt"`,
     [id, req.auth!.sub, req.auth!.mobile, req.auth!.name || 'Citizen', d.ward, d.address, d.lat, d.lng, d.workType, d.durationHours, d.preferredDate, d.description || null, d.notes || null]
   );
+  await notifyRequestStakeholders({
+    citizenMobile: req.auth!.mobile,
+    categoryId: 'roads',
+    actorType: 'citizen',
+    actorMobile: req.auth!.mobile,
+    titleHi: `नया JCB मशीनरी अनुरोध ${id}`,
+    titleEn: `New JCB Machinery Request ${id}`,
+    bodyHi: `${req.auth!.name || req.auth!.mobile} (वार्ड ${d.ward}) द्वारा JCB कार्य अनुरोध: ${d.workType}।`,
+    bodyEn: `${req.auth!.name || req.auth!.mobile} (Ward ${d.ward}) requested JCB machinery for ${d.workType}.`,
+    channel: 'Push',
+  });
   res.status(201).json({ booking: inserted.rows[0] });
 });
 
 citizenRoutes.get('/notifications', async (req, res) => {
   const rows = await query(
     `SELECT id, title_hi AS "titleHi", title_en AS "titleEn", body_hi AS "bodyHi", body_en AS "bodyEn",
-            channel, is_read AS read, complaint_id AS "complaintId", target_mobile AS "targetMobile", created_at AS time
+            channel, is_read AS read, complaint_id AS "complaintId", target_mobile AS "targetMobile",
+            target_employee_id AS "targetEmployeeId", created_at AS time
      FROM notifications
-     WHERE target_mobile = $1 OR target_mobile IS NULL
+     WHERE target_mobile = $1 OR (target_mobile IS NULL AND target_employee_id IS NULL)
      ORDER BY created_at DESC LIMIT 50`,
     [req.auth!.mobile]
   );
@@ -254,6 +338,14 @@ citizenRoutes.get('/notifications', async (req, res) => {
 
 citizenRoutes.post('/notifications/read-all', async (req, res) => {
   await query(`UPDATE notifications SET is_read = TRUE WHERE target_mobile = $1`, [req.auth!.mobile]);
+  res.json({ ok: true });
+});
+
+citizenRoutes.post('/notifications/:id/read', async (req, res) => {
+  await query(`UPDATE notifications SET is_read = TRUE WHERE id = $1 AND target_mobile = $2`, [
+    req.params.id,
+    req.auth!.mobile,
+  ]);
   res.json({ ok: true });
 });
 
