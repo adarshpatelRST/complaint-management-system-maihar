@@ -1,9 +1,45 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import type { IncomingMessage, ServerResponse } from 'http';
 import fs from 'fs';
 import path from 'path';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+
+function createApkMiddleware(root: string) {
+  const apkRoot = path.resolve(root, 'docs/app-apk');
+  return (req: IncomingMessage, res: ServerResponse, next: () => void) => {
+    const rawUrl = (req.url || '').split('?')[0];
+    const marker = '/docs/app-apk/';
+    const idx = rawUrl.indexOf(marker);
+    if (idx === -1) return next();
+
+    let relPath = '';
+    try {
+      relPath = decodeURIComponent(rawUrl.slice(idx + marker.length));
+    } catch {
+      return next();
+    }
+
+    const target = path.resolve(apkRoot, relPath);
+    if (!target.startsWith(apkRoot + path.sep) || !fs.existsSync(target)) {
+      return next();
+    }
+
+    const stat = fs.statSync(target);
+    if (!stat.isFile()) return next();
+
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    res.setHeader('Content-Disposition', `attachment; filename="${path.basename(target)}"`);
+    res.setHeader('Content-Length', String(stat.size));
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    fs.createReadStream(target).pipe(res);
+  };
+}
 
 export default defineConfig(() => {
   return {
@@ -57,6 +93,7 @@ export default defineConfig(() => {
           skipWaiting: true,
           clientsClaim: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
+          navigateFallbackDenylist: [/\.apk$/i, /\/docs\/app-apk\//i],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -109,6 +146,31 @@ export default defineConfig(() => {
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
+          }
+        },
+      },
+      {
+        name: 'serve-and-bundle-apks',
+        configureServer(server) {
+          const root = import.meta.dirname || process.cwd();
+          server.middlewares.use(createApkMiddleware(root));
+        },
+        configurePreviewServer(server) {
+          const root = import.meta.dirname || process.cwd();
+          server.middlewares.use(createApkMiddleware(root));
+        },
+        closeBundle(error?: Error): void {
+          if (error) return;
+          const flavor = (process.env.VITE_APP_FLAVOR || '').toLowerCase();
+          if (flavor === 'citizen' || flavor === 'officer') {
+            return;
+          }
+          const root = import.meta.dirname || process.cwd();
+          const distDir = path.resolve(root, 'dist');
+          const srcApkDir = path.resolve(root, 'docs/app-apk');
+          const distApkDir = path.resolve(distDir, 'docs/app-apk');
+          if (fs.existsSync(distDir) && fs.existsSync(srcApkDir)) {
+            fs.cpSync(srcApkDir, distApkDir, { recursive: true, force: true });
           }
         },
       },

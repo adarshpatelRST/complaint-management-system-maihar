@@ -5,6 +5,7 @@ import {
   ChevronRight,
   ClipboardList,
   CreditCard,
+  Download,
   Droplets,
   HardHat,
   Landmark,
@@ -54,6 +55,9 @@ interface FrontPageViewProps {
 }
 
 const SLIDE_IMAGES = [shardaTempleImg, ghantagharImg, cleanStreetImg, heritageGardenImg];
+const BASE_PATH = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
+const CITIZEN_APK_URL = `${BASE_PATH}/docs/app-apk/maihar-citizen-prod-apk/maihar-citizen-prod.apk`;
+const OFFICER_APK_URL = `${BASE_PATH}/docs/app-apk/maihar-officer-prod-apk/maihar-officer-prod.apk`;
 
 export const FrontPageView: React.FC<FrontPageViewProps> = ({
   onOpenLogin,
@@ -417,6 +421,56 @@ export const FrontPageView: React.FC<FrontPageViewProps> = ({
               <UserPlus className="w-4 h-4 shrink-0" />
               <span>{t.frontRegisterCta}</span>
             </button>
+          </div>
+
+          {/* Android APK Download Options */}
+          <div className="pt-2 border-t border-[var(--mnp-border)] space-y-2.5">
+            <div className="flex items-center justify-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--mnp-text-muted)]">
+              <Smartphone className="w-3.5 h-3.5 text-[var(--mnp-primary)] shrink-0" />
+              <span>{language === 'hi' ? 'एंड्रॉइड ऐप डाउनलोड करें (APK)' : 'Download Android Apps (APK)'}</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <a
+                href={CITIZEN_APK_URL}
+                download="maihar-citizen-prod.apk"
+                className="min-h-[48px] px-3 py-2 rounded-[12px] bg-[var(--mnp-primary-soft)] border border-[var(--mnp-primary)]/30 hover:border-[var(--mnp-primary)] text-[var(--mnp-primary)] transition-colors flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--mnp-primary)]"
+              >
+                <span className="w-8 h-8 rounded-[9px] bg-[var(--mnp-primary)] text-white flex items-center justify-center shrink-0">
+                  <Download className="w-4 h-4" />
+                </span>
+                <span className="min-w-0 text-left">
+                  <span className="block text-xs font-bold text-[var(--mnp-text)] truncate">
+                    Maihar Nagar Palika Seva
+                  </span>
+                  <span className="block text-[10px] font-semibold text-[var(--mnp-primary)] truncate">
+                    {language === 'hi' ? 'नागरिक ऐप डाउनलोड (.apk)' : 'Citizen App (.apk)'}
+                  </span>
+                </span>
+              </a>
+
+              <a
+                href={OFFICER_APK_URL}
+                download="maihar-officer-prod.apk"
+                className="min-h-[48px] px-3 py-2 rounded-[12px] bg-[var(--mnp-surface-muted)] border border-[var(--mnp-border)] hover:border-[var(--mnp-primary)] text-[var(--mnp-text)] transition-colors flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--mnp-primary)]"
+              >
+                <span className="w-8 h-8 rounded-[9px] bg-[var(--mnp-accent)] text-white flex items-center justify-center shrink-0">
+                  <Download className="w-4 h-4" />
+                </span>
+                <span className="min-w-0 text-left">
+                  <span className="block text-xs font-bold text-[var(--mnp-text)] truncate">
+                    Maihar Seva Officer
+                  </span>
+                  <span className="block text-[10px] font-semibold text-[var(--mnp-text-secondary)] truncate">
+                    {language === 'hi' ? 'अधिकारी ऐप डाउनलोड (.apk)' : 'Officer App (.apk)'}
+                  </span>
+                </span>
+              </a>
+            </div>
+
+            <p className="text-[11px] font-medium text-center text-[var(--mnp-text-muted)] leading-snug">
+              The application will be available on the Google Play Store soon!
+            </p>
           </div>
 
           {CAN_SWITCH_PORTAL && (
