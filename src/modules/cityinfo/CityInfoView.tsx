@@ -106,22 +106,24 @@ export const CityInfoView: React.FC = () => {
                   {language === 'hi' ? w.wardOfficerHi : w.wardOfficerEn}
                 </span>
               </div>
-              <div className="pt-1.5">
-                <a
-                  href={`tel:${w.phone}`}
-                  onClick={() =>
-                    showToast(
-                      `${t.wardLabel} ${w.ward}`,
-                      `${t.simulatedCallNotice} ${w.phone}`,
-                      'Info'
-                    )
-                  }
-                  className="text-xs font-bold text-[var(--mnp-primary)] inline-flex items-center gap-1 tabular-nums"
-                >
-                  <Phone className="w-3.5 h-3.5" />
-                  <span>{w.phone}</span>
-                </a>
-              </div>
+              {w.phone && (
+                <div className="pt-1.5">
+                  <a
+                    href={`tel:${w.phone}`}
+                    onClick={() =>
+                      showToast(
+                        `${t.wardLabel} ${w.ward}`,
+                        `${t.simulatedCallNotice} ${w.phone}`,
+                        'Info'
+                      )
+                    }
+                    className="text-xs font-bold text-[var(--mnp-primary)] inline-flex items-center gap-1 tabular-nums"
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    <span>{w.phone}</span>
+                  </a>
+                </div>
+              )}
             </div>
           ))}
         </div>

@@ -9,7 +9,7 @@ const geocodeCache = new Map<string, { expiresAt: number; data: unknown }>();
 
 publicRoutes.get('/bootstrap', async (_req, res) => {
   const [wards, categories, notices, templeFeed] = await Promise.all([
-    query(`SELECT id, name_hi AS "nameHi", name_en AS "nameEn", center_lat AS lat, center_lng AS lng FROM wards WHERE active = TRUE ORDER BY id`),
+    query(`SELECT id, name_hi AS "nameHi", name_en AS "nameEn", center_lat AS lat, center_lng AS lng, councillor_name_hi AS "councillorNameHi", councillor_name_en AS "councillorNameEn", councillor_phone AS "councillorPhone", supervisor_name_hi AS "supervisorNameHi", supervisor_name_en AS "supervisorNameEn", supervisor_phone AS "supervisorPhone" FROM wards WHERE active = TRUE ORDER BY id`),
     query(`SELECT id, sla_hours AS "slaHours", label_hi AS "labelHi", label_en AS "labelEn", dept_hi AS "deptHi", dept_en AS "deptEn" FROM complaint_categories WHERE active = TRUE`),
     query(`SELECT id, title_hi AS "titleHi", title_en AS "titleEn", body_hi AS "bodyHi", body_en AS "bodyEn", notice_date::text AS date, department_hi AS "departmentHi", department_en AS "departmentEn", type, created_at AS "createdAt" FROM notices ORDER BY created_at DESC LIMIT 20`),
     query(`SELECT crowd_level AS "crowdLevel", wait_time_minutes AS "waitTimeMinutes", ropeway_status AS "ropewayStatus", ropeway_note_hi AS "ropewayNoteHi", ropeway_note_en AS "ropewayNoteEn", stairs_note_hi AS "stairsNoteHi", stairs_note_en AS "stairsNoteEn", aarti_timings_json AS "aartiTimings", facilities_json AS facilities, updated_at AS "updatedAt" FROM temple_live_feed WHERE id = 1`),

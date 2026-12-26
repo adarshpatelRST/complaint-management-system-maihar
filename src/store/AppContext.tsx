@@ -128,6 +128,28 @@ function buildInitialState(): PersistedState {
   };
 }
 
+function mergeWardDirectory(
+  existing: WardDirectoryEntry[],
+  bootWards: WardInfo[]
+): WardDirectoryEntry[] {
+  const byWard = new Map(existing.map((entry) => [entry.ward, entry]));
+  return bootWards.map((w) => {
+    const prev = byWard.get(w.id);
+    const areaHi = w.nameHi.replace(/^वार्ड\s*\d+\s*[-–—]\s*/i, '').trim() || w.nameHi;
+    const areaEn = w.nameEn.replace(/^Ward\s*\d+\s*[-–—]\s*/i, '').trim() || w.nameEn;
+    return {
+      ward: w.id,
+      areaHi: prev?.areaHi || areaHi,
+      areaEn: prev?.areaEn || areaEn,
+      councillorHi: w.councillorNameHi || prev?.councillorHi || '—',
+      councillorEn: w.councillorNameEn || prev?.councillorEn || '—',
+      wardOfficerHi: w.supervisorNameHi || prev?.wardOfficerHi || '—',
+      wardOfficerEn: w.supervisorNameEn || prev?.wardOfficerEn || '—',
+      phone: w.councillorPhone || w.supervisorPhone || prev?.phone || '',
+    };
+  });
+}
+
 function getCreatedTimestamp(item: { id?: string; createdAt?: string }): number | null {
   if (item.createdAt) {
     const ms = Date.parse(item.createdAt);
@@ -483,6 +505,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           Array.isArray(boot?.wards) && boot.wards.length > 0
             ? boot.wards
             : prev.wards,
+        wardDirectory:
+          Array.isArray(boot?.wards) && boot.wards.length > 0
+            ? mergeWardDirectory(prev.wardDirectory, boot.wards)
+            : prev.wardDirectory,
         notices: Array.isArray(boot?.notices)
           ? sortByCreatedDesc(boot.notices)
           : prev.notices,

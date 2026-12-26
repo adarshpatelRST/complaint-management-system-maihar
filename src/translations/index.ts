@@ -948,7 +948,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     aboutMissionBody:
       'हर नागरिक की शिकायत सीधे संबंधित विभाग के अधिकारी और विभागीय फील्ड स्टाफ तक पहुंचे, तय SLA समय-सीमा में समाधान हो, और कार्य पूरा होने पर नागरिक स्वयं फोटो देखकर अपनी संतुष्टि या पुनः खोलने की प्रतिक्रिया दे सकें।',
     aboutHighlights: [
-      { label: 'कुल वार्ड', value: '15 वार्ड' },
+      { label: 'कुल वार्ड', value: '24 वार्ड' },
       { label: 'सेवा विभाग', value: '7 विभाग' },
       { label: 'शिकायत ट्रैकिंग', value: '24×7 लाइव' },
       { label: 'तीर्थयात्री सहायता', value: 'माँ शारदा सेवा' },
@@ -1048,7 +1048,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       },
       {
         title: 'घंटाघर चौक एवं मैहर नगर पालिका',
-        subtitle: '15 वार्डों में पारदर्शी एवं समयबद्ध नागरिक सेवाएं',
+        subtitle: '24 वार्डों में पारदर्शी एवं समयबद्ध नागरिक सेवाएं',
       },
       {
         title: 'स्वच्छ एवं हरित मैहर अभियान',
@@ -1522,7 +1522,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     aboutMissionBody:
       'Every citizen grievance is routed directly to the concerned municipal department officer and departmental field staff, tracked against clear SLA timelines, and closed only after before/after verification and citizen feedback.',
     aboutHighlights: [
-      { label: 'Municipal Wards', value: '15 Wards' },
+      { label: 'Municipal Wards', value: '24 Wards' },
       { label: 'Service Wings', value: '7 Depts' },
       { label: 'Grievance Tracking', value: '24×7 Live' },
       { label: 'Pilgrim Support', value: 'Maa Sharda' },
@@ -1622,7 +1622,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       },
       {
         title: 'Ghantaghar Chowk & Municipal Center',
-        subtitle: 'Transparent, SLA-tracked civic services across all 15 wards',
+        subtitle: 'Transparent, SLA-tracked civic services across all 24 wards',
       },
       {
         title: 'Clean & Green Maihar Initiative',

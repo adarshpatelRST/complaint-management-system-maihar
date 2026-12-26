@@ -262,7 +262,17 @@ DECLARE
   v_temple JSONB;
 BEGIN
   SELECT COALESCE(jsonb_agg(jsonb_build_object(
-    'id', id, 'nameHi', name_hi, 'nameEn', name_en, 'lat', center_lat, 'lng', center_lng
+    'id', id,
+    'nameHi', name_hi,
+    'nameEn', name_en,
+    'lat', center_lat,
+    'lng', center_lng,
+    'councillorNameHi', councillor_name_hi,
+    'councillorNameEn', councillor_name_en,
+    'councillorPhone', councillor_phone,
+    'supervisorNameHi', supervisor_name_hi,
+    'supervisorNameEn', supervisor_name_en,
+    'supervisorPhone', supervisor_phone
   ) ORDER BY id), '[]'::jsonb) INTO v_wards
   FROM wards WHERE active = TRUE;
 

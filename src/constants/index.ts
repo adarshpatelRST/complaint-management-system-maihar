@@ -112,6 +112,12 @@ export interface WardInfo {
   nameEn: string;
   lat: number;
   lng: number;
+  councillorNameHi?: string | null;
+  councillorNameEn?: string | null;
+  councillorPhone?: string | null;
+  supervisorNameHi?: string | null;
+  supervisorNameEn?: string | null;
+  supervisorPhone?: string | null;
 }
 
 export const WARDS: WardInfo[] = [
