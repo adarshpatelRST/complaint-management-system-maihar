@@ -136,7 +136,7 @@ jobs:
           echo "version_name=$VER_NAME" >> "$GITHUB_OUTPUT"
           if [ "$TARGET" = "prod" ]; then
             echo "api_url=${{ vars.PROD_API_BASE_URL || 'https://complaint-management-system-maihar.backend.amplify.app' }}" >> "$GITHUB_OUTPUT"
-            echo "otp_url=${{ vars.PROD_OTP_API_URL || '' }}" >> "$GITHUB_OUTPUT"
+            echo "otp_url=${{ vars.PROD_OTP_API_URL || 'https://dchcyft63mcypzfpuamdaemlcy0ezgmf.lambda-url.ap-south-1.on.aws' }}" >> "$GITHUB_OUTPUT"
             echo "bypass_otp=false" >> "$GITHUB_OUTPUT"
             echo "bypass_code=" >> "$GITHUB_OUTPUT"
           else
