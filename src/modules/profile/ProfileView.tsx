@@ -16,7 +16,6 @@ import {
   Trash2,
   User,
 } from 'lucide-react';
-import { WARDS } from '../../constants';
 import { UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
 import { CitizenScreen } from '../../types';
@@ -33,6 +32,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const {
     citizen,
     complaints,
+    wards,
     language,
     setLanguage,
     darkMode,
@@ -103,7 +103,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               onChange={(e) => updateCitizenWard(Number(e.target.value))}
               className={`${UI.input} pl-10`}
             >
-              {WARDS.map((w) => (
+              {wards.map((w) => (
                 <option key={w.id} value={w.id}>
                   {language === 'hi' ? w.nameHi : w.nameEn}
                 </option>

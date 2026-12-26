@@ -1,4 +1,5 @@
 import { API_CONFIG, isAmplifyBackendMode } from '../config/appFlavor';
+import { WardInfo } from '../constants';
 import {
   AchievementItem,
   AppNotification,
@@ -523,14 +524,14 @@ export const apiClient = {
   getPublicBootstrap() {
     if (isAmplifyBackendMode()) {
       return amplifyRpc<{
-        wards: unknown[];
+        wards: WardInfo[];
         categories: unknown[];
         notices: Notice[];
         templeFeed: TempleLiveFeed | null;
       }>('rpc_public_bootstrap');
     }
     return apiRequest<{
-      wards: unknown[];
+      wards: WardInfo[];
       categories: unknown[];
       notices: Notice[];
       templeFeed: TempleLiveFeed | null;

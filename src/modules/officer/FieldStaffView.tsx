@@ -10,7 +10,7 @@ import {
   MapPin,
   Play,
 } from 'lucide-react';
-import { CATEGORIES, getSlaInfo, WARDS } from '../../constants';
+import { CATEGORIES, getSlaInfo } from '../../constants';
 import { PhotoPicker } from '../../components/PhotoPicker';
 import { StatusBadge } from '../../components/StatusBadge';
 import { ICON_CIRCLE_THEMES, UI } from '../../theme/tokens';
@@ -22,6 +22,7 @@ import { useOfficerBackHandler } from './officerBackNavigation';
 export const FieldStaffView: React.FC = () => {
   const {
     complaints,
+    wards,
     loggedInEmployee,
     language,
     t,
@@ -131,7 +132,7 @@ export const FieldStaffView: React.FC = () => {
 
   if (selectedComplaint) {
     const cat = CATEGORIES.find((c) => c.id === selectedComplaint.category);
-    const wardObj = WARDS.find((w) => w.id === selectedComplaint.ward);
+    const wardObj = wards.find((w) => w.id === selectedComplaint.ward);
     const sla = getSlaInfo(
       selectedComplaint.createdAt,
       selectedComplaint.category,

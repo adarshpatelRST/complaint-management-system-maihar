@@ -11,7 +11,7 @@ import {
   Star,
   UserCheck,
 } from 'lucide-react';
-import { CATEGORIES, getSlaInfo, WARDS } from '../../constants';
+import { CATEGORIES, getSlaInfo } from '../../constants';
 import { StatusBadge } from '../../components/StatusBadge';
 import { UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
@@ -24,7 +24,7 @@ interface ComplaintDetailProps {
 }
 
 export const ComplaintDetail: React.FC<ComplaintDetailProps> = ({ complaintId, onBack }) => {
-  const { complaints, citizen, employees, language, t, rateComplaint, reopenComplaint } = useApp();
+  const { complaints, citizen, employees, wards, language, t, rateComplaint, reopenComplaint } = useApp();
   const complaint = complaints.find((c) => c.id === complaintId && c.mobile === citizen.mobile);
 
   const [rating, setRating] = useState(0);
@@ -59,7 +59,7 @@ export const ComplaintDetail: React.FC<ComplaintDetailProps> = ({ complaintId, o
   }
 
   const cat = CATEGORIES.find((c) => c.id === complaint.category);
-  const wardObj = WARDS.find((w) => w.id === complaint.ward);
+  const wardObj = wards.find((w) => w.id === complaint.ward);
   const staff = employees.find((s) => s.id === complaint.assignedTo);
   const sla = getSlaInfo(complaint.createdAt, complaint.category, complaint.status);
 

@@ -14,7 +14,6 @@ import {
   Trophy,
   User,
 } from 'lucide-react';
-import { WARDS } from '../constants';
 import { useApp } from '../store/AppContext';
 import { CitizenScreen, CitizenTab } from '../types';
 
@@ -31,8 +30,8 @@ export const CitizenDesktopSidebar: React.FC<CitizenDesktopSidebarProps> = ({
   onNavigate,
   onSelectTab,
 }) => {
-  const { citizen, language, t } = useApp();
-  const wardObj = WARDS.find((w) => w.id === citizen.ward);
+  const { citizen, wards, language, t } = useApp();
+  const wardObj = wards.find((w) => w.id === citizen.ward);
 
   const primaryTabs: {
     id: CitizenTab;

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Building2, Eye, Filter, UserCheck, Users } from 'lucide-react';
-import { CATEGORIES, getEscalationLevel, getSlaInfo, WARDS } from '../../constants';
+import { CATEGORIES, getEscalationLevel, getSlaInfo } from '../../constants';
 import { EscalationBadge, StatusBadge } from '../../components/StatusBadge';
 import { UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
@@ -10,7 +10,7 @@ import { OfficerComplaintDetail } from './OfficerComplaintDetail';
 import { useOfficerBackHandler } from './officerBackNavigation';
 
 export const DeptOfficerView: React.FC = () => {
-  const { complaints, employees, loggedInEmployee, language, t, assignComplaint } = useApp();
+  const { complaints, employees, wards, loggedInEmployee, language, t, assignComplaint } = useApp();
   const [statusFilter, setStatusFilter] = useState<ComplaintStatus | 'all'>('all');
   const [wardFilter, setWardFilter] = useState<number | 'all'>('all');
   const [overdueOnly, setOverdueOnly] = useState(false);
@@ -209,7 +209,7 @@ export const DeptOfficerView: React.FC = () => {
             <option value="all">
               {t.filterWard}: {t.all}
             </option>
-            {WARDS.map((w) => (
+            {wards.map((w) => (
               <option key={w.id} value={w.id}>
                 {t.wardLabel} {w.id}
               </option>

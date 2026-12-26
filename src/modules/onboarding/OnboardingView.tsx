@@ -15,7 +15,6 @@ import {
   User,
   UserPlus,
 } from 'lucide-react';
-import { WARDS } from '../../constants';
 import { BYPASS_OTP, BYPASS_OTP_CODE, CAN_SWITCH_PORTAL } from '../../config/appFlavor';
 import {
   apiClient,
@@ -43,6 +42,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
     language,
     setLanguage,
     t,
+    wards,
     findCitizenByMobile,
     loginCitizen,
     registerCitizen,
@@ -57,7 +57,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
   const [recoverPromptMobile, setRecoverPromptMobile] = useState<string | null>(null);
   const [mobile, setMobile] = useState('');
   const [name, setName] = useState('');
-  const [ward, setWard] = useState<number>(WARDS[0]?.id || 1);
+  const [ward, setWard] = useState<number>(wards[0]?.id || 1);
   const [pin, setPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [showPin, setShowPin] = useState(false);
@@ -532,7 +532,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                       aria-label={t.selectWard}
                       className={`${UI.input} pl-10 min-h-[50px] shadow-xs`}
                     >
-                      {WARDS.map((w) => (
+                      {wards.map((w) => (
                         <option key={w.id} value={w.id}>
                           {language === 'hi' ? w.nameHi : w.nameEn}
                         </option>

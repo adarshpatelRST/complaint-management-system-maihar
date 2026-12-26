@@ -1,5 +1,5 @@
 import { API_CONFIG, isAmplifyBackendMode } from '../config/appFlavor';
-import { MAIHAR_CENTER, WARDS } from '../constants';
+import { MAIHAR_CENTER, WARDS, WardInfo } from '../constants';
 import { Language } from '../types';
 import { haversineKm } from './format';
 
@@ -23,14 +23,16 @@ export interface GeocodeResult {
 export async function reverseGeocode(
   lat: number,
   lng: number,
-  lang: Language = 'hi'
+  lang: Language = 'hi',
+  wardsList: WardInfo[] = WARDS
 ): Promise<GeocodeResult> {
   // 1. Calculate distance from Maihar center and find closest Maihar municipal ward
   const distanceFromMaiharKm = haversineKm(lat, lng, MAIHAR_CENTER.lat, MAIHAR_CENTER.lng);
-  let closestWard = WARDS[0];
+  const activeWards = wardsList.length > 0 ? wardsList : WARDS;
+  let closestWard = activeWards[0];
   let minWardDistance = Infinity;
 
-  for (const w of WARDS) {
+  for (const w of activeWards) {
     const d = haversineKm(lat, lng, w.lat, w.lng);
     if (d < minWardDistance) {
       minWardDistance = d;

@@ -17,7 +17,6 @@ import {
   User,
   Wrench,
 } from 'lucide-react';
-import { WARDS } from '../../constants';
 import { ICON_CIRCLE_THEMES, UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
 import { JcbBooking } from '../../types';
@@ -30,7 +29,7 @@ interface JcbBookingViewProps {
 }
 
 export const JcbBookingView: React.FC<JcbBookingViewProps> = ({ onBack }) => {
-  const { citizen, jcbBookings, language, t, bookJcb, showToast } = useApp();
+  const { citizen, jcbBookings, wards, language, t, bookJcb, showToast } = useApp();
 
   const [activeTab, setActiveTab] = useState<'new' | 'my_bookings'>('new');
   const [machineryType, setMachineryType] = useState<
@@ -80,11 +79,11 @@ export const JcbBookingView: React.FC<JcbBookingViewProps> = ({ onBack }) => {
       setGpsStatus('live');
 
       try {
-        const geo = await reverseGeocode(pos.lat, pos.lng, language);
+        const geo = await reverseGeocode(pos.lat, pos.lng, language, wards);
         setWard(geo.nearestWardId);
         setWorksiteAddress(geo.fullAddress);
       } catch {
-        const fallbackWard = WARDS.find((w) => w.id === (citizen.ward || 4)) || WARDS[0];
+        const fallbackWard = wards.find((w) => w.id === (citizen.ward || 4)) || wards[0];
         setWard(fallbackWard.id);
         setWorksiteAddress(`GPS: ${pos.lat}° N, ${pos.lng}° E`);
       } finally {

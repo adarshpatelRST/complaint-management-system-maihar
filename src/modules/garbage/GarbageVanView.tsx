@@ -14,7 +14,6 @@ import {
   Truck,
   User,
 } from 'lucide-react';
-import { WARDS } from '../../constants';
 import { MaiharMap } from '../../components/MaiharMap';
 import { UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
@@ -23,7 +22,7 @@ import { useApp } from '../../store/AppContext';
 // for real-time garbage collection van latitude/longitude and geofenced ETA alerts.
 
 export const GarbageVanView: React.FC = () => {
-  const { citizen, garbageRoutes, language, t, showToast } = useApp();
+  const { citizen, garbageRoutes, wards, language, t, showToast } = useApp();
   const [selectedWard, setSelectedWard] = useState<number>(citizen.ward || 4);
   const [progress, setProgress] = useState(0.28);
   const [alertSet, setAlertSet] = useState(false);
@@ -133,7 +132,7 @@ export const GarbageVanView: React.FC = () => {
           onChange={(e) => setSelectedWard(Number(e.target.value))}
           className={UI.input}
         >
-          {WARDS.map((w) => (
+          {wards.map((w) => (
             <option key={w.id} value={w.id}>
               {language === 'hi' ? w.nameHi : w.nameEn}
             </option>

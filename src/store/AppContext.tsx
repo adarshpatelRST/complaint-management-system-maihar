@@ -3,7 +3,7 @@ import { App as CapApp } from '@capacitor/app';
 import { APP_FLAVOR, resolveInitialAppMode } from '../config/appFlavor';
 import { apiClient, getTokens, isLiveApiEnabled } from '../services/apiClient';
 import { isNativeApp } from '../utils/nativeBridge';
-import { HELPLINES, SAMPLE_PHOTOS } from '../constants';
+import { HELPLINES, SAMPLE_PHOTOS, WARDS, WardInfo } from '../constants';
 import {
   createSeedComplaints,
   createSeedNotifications,
@@ -83,6 +83,7 @@ interface PersistedState {
   garbageRoutes: Route[];
   templeFeed: TempleLiveFeed;
   helplines: HelplineItem[];
+  wards: WardInfo[];
   waterTankerBookings: WaterTankerBooking[];
   jcbBookings: JcbBooking[];
   achievements: AchievementItem[];
@@ -119,6 +120,7 @@ function buildInitialState(): PersistedState {
     garbageRoutes: SEED_GARBAGE_ROUTES.map((r) => ({ ...r, status: r.status || 'on_route' })),
     templeFeed: SEED_TEMPLE_FEED,
     helplines: HELPLINES,
+    wards: WARDS,
     waterTankerBookings: live ? [] : SEED_WATER_TANKER_BOOKINGS,
     jcbBookings: live ? [] : SEED_JCB_BOOKINGS,
     achievements: [],
@@ -300,6 +302,10 @@ function loadState(): PersistedState {
         Array.isArray(parsed.helplines) && parsed.helplines.length > 0
           ? parsed.helplines
           : fallback.helplines,
+      wards:
+        Array.isArray(parsed.wards) && parsed.wards.length > 0
+          ? parsed.wards
+          : fallback.wards,
       waterTankerBookings:
         Array.isArray(parsed.waterTankerBookings) && parsed.waterTankerBookings.length > 0
           ? parsed.waterTankerBookings
@@ -473,6 +479,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (boot || works || news) {
       setState((prev) => ({
         ...prev,
+        wards:
+          Array.isArray(boot?.wards) && boot.wards.length > 0
+            ? boot.wards
+            : prev.wards,
         notices: Array.isArray(boot?.notices)
           ? sortByCreatedDesc(boot.notices)
           : prev.notices,

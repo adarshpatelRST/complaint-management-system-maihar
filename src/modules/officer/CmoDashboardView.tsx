@@ -16,7 +16,6 @@ import {
   CATEGORY_SLA_MAP,
   getEscalationLevel,
   getSlaInfo,
-  WARDS,
 } from '../../constants';
 import { EscalationBadge, StatusBadge } from '../../components/StatusBadge';
 import { ICON_CIRCLE_THEMES, UI } from '../../theme/tokens';
@@ -32,7 +31,7 @@ interface CmoDashboardViewProps {
 }
 
 export const CmoDashboardView: React.FC<CmoDashboardViewProps> = ({ role = 'cmo' }) => {
-  const { complaints, employees, payments, notices, loggedInEmployee, language, t, showToast } =
+  const { complaints, employees, payments, notices, wards, loggedInEmployee, language, t, showToast } =
     useApp();
   // const [activeTab, setActiveTab] = useState<'analytics' | 'requests'>('analytics');
   const [tabHistory, setTabHistory] = useState<Array<'analytics' | 'requests'>>(['analytics']);
@@ -131,7 +130,7 @@ export const CmoDashboardView: React.FC<CmoDashboardViewProps> = ({ role = 'cmo'
     }));
     const maxCatCount = Math.max(1, ...byCategory.map((b) => b.count));
 
-    const wardRows = WARDS.map((w) => {
+    const wardRows = wards.map((w) => {
       const list = complaints.filter((c) => c.ward === w.id);
       const wPending = list.filter((c) => c.status !== 'Resolved' && c.status !== 'Closed');
       const wOverdue = wPending.filter(
@@ -531,7 +530,7 @@ export const CmoDashboardView: React.FC<CmoDashboardViewProps> = ({ role = 'cmo'
                 <option value="all">
                   {t.filterWard}: {t.all}
                 </option>
-                {WARDS.map((w) => (
+                {wards.map((w) => (
                   <option key={w.id} value={w.id}>
                     {t.wardLabel} {w.id}
                   </option>

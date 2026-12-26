@@ -35,7 +35,7 @@ import shardaTempleImg from '../../assets/images/maihar_sharda_temple_1795168401
 import ghantagharImg from '../../assets/images/maihar_ghantaghar_town_1795168386525.jpg';
 import cleanStreetImg from '../../assets/images/maihar_clean_street_1795168386862.jpg';
 import heritageGardenImg from '../../assets/images/maihar_heritage_garden_1795168386059.jpg';
-import { CATEGORIES, E_NAGARPALIKA_PORTAL_URL, getSlaInfo, WARDS } from '../../constants';
+import { CATEGORIES, E_NAGARPALIKA_PORTAL_URL, getSlaInfo } from '../../constants';
 import { StatusBadge } from '../../components/StatusBadge';
 import { ICON_CIRCLE_THEMES, UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
@@ -59,7 +59,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onOpenNearbyCategory,
   onOpenReportCategory,
 }) => {
-  const { citizen, complaints, notices, achievements, language, t } = useApp();
+  const { citizen, complaints, notices, achievements, wards, language, t } = useApp();
   const [activeSlide, setActiveSlide] = useState(0);
   const [failedSlides, setFailedSlides] = useState<Record<number, boolean>>({});
   const touchStartX = useRef<number | null>(null);
@@ -96,7 +96,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const currentMeta = t.frontCarouselSlides[activeSlide] || t.frontCarouselSlides[0];
 
-  const wardObj = WARDS.find((w) => w.id === citizen.ward);
+  const wardObj = wards.find((w) => w.id === citizen.ward);
   const myActiveComplaints = complaints
     .filter((c) => c.mobile === citizen.mobile && c.status !== 'Closed')
     .slice(0, 3);

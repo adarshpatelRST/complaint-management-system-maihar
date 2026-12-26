@@ -13,7 +13,7 @@ import {
   ShieldCheck,
   Tag,
 } from 'lucide-react';
-import { CATEGORIES, WARDS } from '../../constants';
+import { CATEGORIES } from '../../constants';
 import { PROBLEM_CATEGORIES } from '../../constants/problemCategories';
 import { PhotoPicker } from '../../components/PhotoPicker';
 import { ICON_CIRCLE_THEMES, UI } from '../../theme/tokens';
@@ -48,7 +48,7 @@ export const ReportFlow: React.FC<ReportFlowProps> = ({
   onCancel,
   initialCategory,
 }) => {
-  const { citizen, language, t, createComplaint } = useApp();
+  const { citizen, wards, language, t, createComplaint } = useApp();
   const [beforePhoto, setBeforePhoto] = useState<string | undefined>(undefined);
   const [category, setCategory] = useState<ComplaintCategoryId | ''>(initialCategory || '');
   const [isChangingCategory, setIsChangingCategory] = useState(!initialCategory);
@@ -79,7 +79,7 @@ export const ReportFlow: React.FC<ReportFlowProps> = ({
 
   const selectedCategoryObj = CATEGORIES.find((c) => c.id === category);
   const selectedProblemConfig = PROBLEM_CATEGORIES.find((c) => c.id === category);
-  const selectedWardObj = WARDS.find((w) => w.id === ward);
+  const selectedWardObj = wards.find((w) => w.id === ward);
 
   const detectGps = async () => {
     setGpsStatus('loading');
@@ -97,13 +97,13 @@ export const ReportFlow: React.FC<ReportFlowProps> = ({
       setGpsStatus('live');
 
       try {
-        const geo = await reverseGeocode(pos.lat, pos.lng, language);
+        const geo = await reverseGeocode(pos.lat, pos.lng, language, wards);
         setGeocodeResult(geo);
         setWard(geo.nearestWardId);
         // Only set the captured physical address - no extra ward or test labels
         setAutoAddress(geo.fullAddress);
       } catch {
-        const fallbackWard = WARDS.find((w) => w.id === (citizen.ward || 4)) || WARDS[0];
+        const fallbackWard = wards.find((w) => w.id === (citizen.ward || 4)) || wards[0];
         setWard(fallbackWard.id);
         setAutoAddress(`GPS: ${pos.lat}° N, ${pos.lng}° E`);
       } finally {

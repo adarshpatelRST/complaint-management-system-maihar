@@ -16,7 +16,6 @@ import {
   Truck,
   User,
 } from 'lucide-react';
-import { WARDS } from '../../constants';
 import { ICON_CIRCLE_THEMES, UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
 import { WaterTankerBooking } from '../../types';
@@ -29,7 +28,7 @@ interface WaterTankerBookingViewProps {
 }
 
 export const WaterTankerBookingView: React.FC<WaterTankerBookingViewProps> = ({ onBack }) => {
-  const { citizen, waterTankerBookings, language, t, bookWaterTanker, showToast } = useApp();
+  const { citizen, waterTankerBookings, wards, language, t, bookWaterTanker, showToast } = useApp();
 
   const [activeTab, setActiveTab] = useState<'new' | 'my_bookings'>('new');
   const [capacity, setCapacity] = useState<3000 | 5000 | 10000>(5000);
@@ -76,11 +75,11 @@ export const WaterTankerBookingView: React.FC<WaterTankerBookingViewProps> = ({ 
       setGpsStatus('live');
 
       try {
-        const geo = await reverseGeocode(pos.lat, pos.lng, language);
+        const geo = await reverseGeocode(pos.lat, pos.lng, language, wards);
         setWard(geo.nearestWardId);
         setDeliveryAddress(geo.fullAddress);
       } catch {
-        const fallbackWard = WARDS.find((w) => w.id === (citizen.ward || 4)) || WARDS[0];
+        const fallbackWard = wards.find((w) => w.id === (citizen.ward || 4)) || wards[0];
         setWard(fallbackWard.id);
         setDeliveryAddress(`GPS: ${pos.lat}° N, ${pos.lng}° E`);
       } finally {

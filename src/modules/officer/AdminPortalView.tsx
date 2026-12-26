@@ -21,7 +21,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { CATEGORIES, WARDS } from '../../constants';
+import { CATEGORIES } from '../../constants';
 import { MultiImageUpload } from '../../components/MultiImageUpload';
 import { StatusBadge } from '../../components/StatusBadge';
 import { UI } from '../../theme/tokens';
@@ -71,6 +71,7 @@ export const AdminPortalView: React.FC = () => {
     updateAchievement,
     deleteAchievement,
     news,
+    wards,
     addNews,
     updateNews,
     deleteNews,
@@ -535,7 +536,7 @@ export const AdminPortalView: React.FC = () => {
           ? 'कृपया कार्य का अंग्रेज़ी शीर्षक कम से कम 2 अक्षरों में दर्ज करें।'
           : 'Please enter an English title (at least 2 characters).';
     }
-    if (ward !== undefined && !WARDS.some((w) => w.id === ward)) {
+    if (ward !== undefined && !wards.some((w) => w.id === ward)) {
       errs.ward =
         language === 'hi'
           ? 'कृपया सूची में से एक मान्य वार्ड चुनें।'
@@ -1273,12 +1274,12 @@ export const AdminPortalView: React.FC = () => {
                       <option value="">
                         {language === 'hi' ? 'सभी वार्ड / नगर स्तर' : 'All Wards / Citywide'}
                       </option>
-                      {WARDS.map((w) => (
+                      {wards.map((w) => (
                         <option key={w.id} value={w.id}>
                           {language === 'hi' ? w.nameHi : w.nameEn}
                         </option>
                       ))}
-                      {workWard !== undefined && !WARDS.some((w) => w.id === workWard) && (
+                      {workWard !== undefined && !wards.some((w) => w.id === workWard) && (
                         <option value={workWard}>
                           {language === 'hi' ? `वार्ड ${workWard}` : `Ward ${workWard}`}
                         </option>

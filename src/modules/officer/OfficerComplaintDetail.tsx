@@ -12,7 +12,7 @@ import {
   User,
   UserCheck,
 } from 'lucide-react';
-import { CATEGORIES, getEscalationLevel, getSlaInfo, WARDS } from '../../constants';
+import { CATEGORIES, getEscalationLevel, getSlaInfo } from '../../constants';
 import { EscalationBadge, StatusBadge } from '../../components/StatusBadge';
 import { UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
@@ -36,6 +36,7 @@ export const OfficerComplaintDetail: React.FC<OfficerComplaintDetailProps> = ({
   const {
     complaints,
     employees,
+    wards,
     loggedInEmployee,
     language,
     t,
@@ -90,7 +91,7 @@ export const OfficerComplaintDetail: React.FC<OfficerComplaintDetailProps> = ({
   }
 
   const cat = CATEGORIES.find((c) => c.id === complaint.category);
-  const wardObj = WARDS.find((w) => w.id === complaint.ward);
+  const wardObj = wards.find((w) => w.id === complaint.ward);
   const assignedEmp = employees.find((e) => e.id === complaint.assignedTo);
   const sla = getSlaInfo(complaint.createdAt, complaint.category, complaint.status);
   const escalation = getEscalationLevel(complaint.createdAt, complaint.category, complaint.status);

@@ -7,7 +7,7 @@ import {
   Navigation,
   Phone,
 } from 'lucide-react';
-import { MAIHAR_CENTER, PLACE_TYPES, WARDS } from '../../constants';
+import { MAIHAR_CENTER, PLACE_TYPES } from '../../constants';
 import { MaiharMap } from '../../components/MaiharMap';
 import { SEED_PLACES } from '../../data/seedData';
 import { UI } from '../../theme/tokens';
@@ -23,7 +23,7 @@ interface NearbyViewProps {
 }
 
 export const NearbyView: React.FC<NearbyViewProps> = ({ initialCategory = 'hospital' }) => {
-  const { citizen, language, t, showToast } = useApp();
+  const { citizen, wards, language, t, showToast } = useApp();
   const [selectedType, setSelectedType] = useState<PlaceTypeId>(initialCategory);
   const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
   const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
@@ -34,7 +34,7 @@ export const NearbyView: React.FC<NearbyViewProps> = ({ initialCategory = 'hospi
   }, [initialCategory]);
 
   const userOrigin = useMemo(() => {
-    const wardObj = WARDS.find((w) => w.id === citizen.ward);
+    const wardObj = wards.find((w) => w.id === citizen.ward);
     return wardObj ? { lat: wardObj.lat, lng: wardObj.lng } : MAIHAR_CENTER;
   }, [citizen.ward]);
 

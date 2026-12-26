@@ -7,7 +7,7 @@ import {
   PlusCircle,
   Search,
 } from 'lucide-react';
-import { CATEGORIES, WARDS, getSlaInfo } from '../../constants';
+import { CATEGORIES, getSlaInfo } from '../../constants';
 import { StatusBadge } from '../../components/StatusBadge';
 import { ICON_CIRCLE_THEMES, UI } from '../../theme/tokens';
 import { useApp } from '../../store/AppContext';
@@ -23,7 +23,7 @@ export const ComplaintList: React.FC<ComplaintListProps> = ({
   onSelectComplaint,
   onReportNew,
 }) => {
-  const { complaints, citizen, language, t } = useApp();
+  const { complaints, citizen, wards, language, t } = useApp();
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<ComplaintStatus | 'all'>('all');
 
@@ -37,7 +37,7 @@ export const ComplaintList: React.FC<ComplaintListProps> = ({
     return myComplaints.filter((c) => {
       if (statusFilter !== 'all' && c.status !== statusFilter) return false;
       const cat = CATEGORIES.find((x) => x.id === c.category);
-      const ward = WARDS.find((w) => w.id === c.ward);
+      const ward = wards.find((w) => w.id === c.ward);
       return matchesSearchQuery(query, [
         c.id,
         c.landmark,
